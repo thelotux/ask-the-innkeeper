@@ -7,7 +7,7 @@ import { createRedis, pingRedis } from "@platform/queue/redis";
 
 /**
  * Processo worker: registra i job handler dei moduli su BullMQ.
- * I job (relay dell'outbox, crawl, ingestion) si aggiungono nei passi successivi di M2.
+ * I job (crawl, ingestion, riconciliazione) si aggiungono nei passi successivi di M2.
  */
 const env = loadEnv();
 const logger = createLogger({ name: "worker", level: env.LOG_LEVEL });

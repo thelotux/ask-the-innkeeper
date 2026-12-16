@@ -8,24 +8,26 @@ Tre scenari, costruiti sulle decisioni del [Task 1](01-backend-architecture.md) 
 ## Scenario A — L'admin aggiunge un sito
 
 ```
-Admin ──POST /sources──► API ──tx: Source + OutboxEvent(SourceAdded)──► Postgres
-                          │
+Admin ──POST /sources──► API ──tx: Source + CrawlRun(queued)──► Postgres
+                          │      dopo il commit ──► coda "crawl" (jobId = crawlRunId)
                           └── 202 Accepted { sourceId }
 
-Worker: relay outbox ──► coda "crawl" (jobId = crawlRunId)
 Worker: crawl ──► robots.txt, sitemap, link interni (stesso dominio)
         per ogni pagina:
           download (browser headless se serve) ──► storage
-          documents.registerVersion ──tx: Document + DocumentVersion(fetched) + OutboxEvent(DocumentVersionFetched)
-Worker: relay outbox ──► coda "ingestion" (jobId = versionId)
+          documents.registerVersion ──tx: Document + DocumentVersion(fetched)
+          dopo il commit ──► coda "ingestion" (jobId = versionId)
 Worker: ingestion ──► pulizia ──► chunk + intestazione di contesto ──► embedding ──► activateVersion
+Worker: riconciliazione (ogni 5 min) ──► riaccoda CrawlRun `queued` e versioni `fetched`/`processing` bloccate
 ```
 
-1. `POST /sources` con l'URL del ristorante (solo ruolo `admin`, header `Idempotency-Key`). Una transazione salva il sito (`active`) e l'evento `SourceAdded` nell'outbox. L'API risponde subito **`202 Accepted`** con l'id del sito: il crawl è lungo e non lo facciamo aspettare.
-2. Il relay accoda il job di crawl. Il worker crea un **CrawlRun** (`running`), legge robots.txt e scopre le pagine da sitemap e link interni, restando sul dominio di partenza e rispettando i limiti di frequenza.
-3. Per ogni pagina: download, con browser headless per i siti in JavaScript; file nello storage; poi `documents.registerVersion`, che scrive pagina, versione `fetched` ed evento `DocumentVersionFetched` in **una sola transazione** (transactional outbox).
+1. `POST /sources` con l'URL del ristorante (solo ruolo `admin`, header `Idempotency-Key`). Una transazione salva il sito (`active`) e un CrawlRun `queued`; dopo il commit l'API accoda il job di crawl con `jobId = crawlRunId`. L'API risponde subito **`202 Accepted`** con l'id del sito: il crawl è lungo e non lo facciamo aspettare.
+2. Il worker prende il job e porta il **CrawlRun** a `running`, legge robots.txt e scopre le pagine da sitemap e link interni, restando sul dominio di partenza e rispettando i limiti di frequenza.
+3. Per ogni pagina: download, con browser headless per i siti in JavaScript; file nello storage; poi `documents.registerVersion`, che scrive pagina e versione `fetched` in **una sola transazione**; dopo il commit viene accodata l'ingestion con `jobId = versionId`.
 4. L'ingestion di ogni pagina: pulizia del rumore → chunk con intestazione di contesto (ristorante, pagina, sezione) → embedding → `activateVersion`. È **idempotente per `versionId`**: se la versione è già `ready` o `active`, non fa nulla.
 5. A fine crawl il CrawlRun diventa `completed` con il conteggio di pagine trovate ed errori. Il sito diventa interrogabile **pagina per pagina**, man mano che le versioni si attivano.
+
+**Job persi:** se l'accodamento fallisce (Redis giù, crash subito dopo il commit) o Redis perde un job, il CrawlRun resta `queued` o la versione resta `fetched`. La **riconciliazione** li trova e li rimette in coda; il `jobId` evita i doppioni.
 
 **Errori:** una pagina che non si scarica non blocca il crawl: viene registrata nel CrawlRun. Un'ingestion fallita va in retry con backoff; dopo l'ultimo tentativo la versione diventa `failed` e il job finisce tra i falliti di BullMQ, consultabili e rilanciabili.
 
@@ -98,7 +100,7 @@ sub-agente di riscrittura → embedding della query → hybrid search + RRF → 
 
 | Decisione | Esito | Perché |
 |---|---|---|
-| Aggiunta di un sito | `202 Accepted` + crawl asincrono via outbox | Il crawl è lungo; nessun job perso |
+| Aggiunta di un sito | `202 Accepted` + crawl asincrono, accodato dopo il commit | Il crawl è lungo; un job perso lo recupera la riconciliazione |
 | Follow-up | **sub-agente di riscrittura** con modello piccolo: query autonoma + keyword + nomi propri | Il retrieval non ha memoria della conversazione; un modello piccolo costa meno latenza del modello grande in tool calling |
 | Richiesta di ricerca | salvata sul messaggio | Debug e valutazione del retrieval |
 | Latenza | **≤ 3 s al primo token** del modello grande; budget e piano B per ogni passo; tempi salvati sul messaggio | Risposta che parte subito; i passi lenti si vedono e si misurano |

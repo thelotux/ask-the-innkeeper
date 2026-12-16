@@ -74,7 +74,7 @@ Endpoint utili in locale:
 src/
   apps/        # entrypoint: api/ (Fastify), worker/ (BullMQ)
   modules/     # moduli di dominio; ognuno ha il suo schema Drizzle in infra/schema.ts
-  platform/    # infrastruttura condivisa: config, db, queue, outbox, osservabilità
+  platform/    # infrastruttura condivisa: config, db, queue, osservabilità
 drizzle/       # migrazioni SQL (generate da drizzle-kit o scritte a mano)
 supabase/      # configurazione dello stack locale Supabase
 tests/         # test unitari e d'integrazione (bun test)

@@ -15,6 +15,13 @@
       "when": 1797461713938,
       "tag": "0001_close_data_api",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797464813662,
+      "tag": "0002_drop_outbox",
+      "breakpoints": true
     }
   ]
 }

@@ -73,7 +73,6 @@ erDiagram
 
 | Entità | Attributi chiave | Note |
 |---|---|---|
-| **OutboxEvent** | id, event_type, payload, created_at, published_at (nullable), attempts | Scritto nella transazione del modulo; il relay lo pubblica su BullMQ |
 | **IdempotencyKey** | key PK, user_id, request_hash, response, created_at | Per richieste ripetute (aggiunta sito, invio messaggio) con lo stesso header `Idempotency-Key` |
 
 ## 3. Decisioni

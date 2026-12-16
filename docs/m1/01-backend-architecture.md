@@ -19,7 +19,7 @@ Monolite modulare: **un solo codebase, due processi**.
 | Processo | Entrypoint | Cosa fa |
 |---|---|---|
 | API server | `apps/api` | Avvia Fastify, registra le route dei moduli, gestisce HTTP e SSE |
-| Worker | `apps/worker` | Avvia BullMQ e registra i job handler dei moduli (crawling, ingestion, relay dell'outbox) |
+| Worker | `apps/worker` | Avvia BullMQ e registra i job handler dei moduli (crawling, ingestion, riconciliazione) |
 | Evaluation (M7) | `apps/eval` | CLI per valutare retrieval e risposte |
 
 `workers` **non è un modulo**: è un processo. Il codice di un job sta nel modulo che possiede quel lavoro, per esempio `ingestion/jobs/`. Il worker si limita a registrarlo. Se un giorno il worker gira su macchine separate, cambia il deploy e il codice resta com'è.
@@ -48,7 +48,7 @@ Stato del supporto (verificato nelle docs ufficiali, 2026-12-16):
 
 **Pooler in modalità transaction da subito**, anche in locale (`[db.pooler] enabled = true` in `config.toml`), così lo sviluppo si comporta come la produzione:
 - ogni container ha un pool piccolo; il pooler condivide poche connessioni reali tra tutti;
-- vincoli: niente prepared statement, niente funzionalità di sessione (`LISTEN/NOTIFY`, advisory lock di sessione). Il relay dell'outbox usa `SELECT … FOR UPDATE SKIP LOCKED` dentro una transazione;
+- vincoli: niente prepared statement, niente funzionalità di sessione (`LISTEN/NOTIFY`, advisory lock di sessione).;
 - **le migrazioni usano la connessione diretta**, non il pooler.
 
 **Regola per il worker:** mai tenere aperta una transazione durante il lavoro lento (download con Playwright, chiamate di embedding). Prima il lavoro, poi una transazione breve per salvare.
@@ -90,7 +90,6 @@ src/
     storage/      # interfaccia FileStorage + adapter Supabase Storage
     ai/           # interfacce ChatModel, EmbeddingProvider, Reranker + adapter
     http/         # error handler, auth hook, idempotency, request context
-    outbox/       # tabella outbox + relay verso BullMQ
     observability/# logger, metriche, tracing
 ```
 
@@ -127,7 +126,7 @@ modules/<nome>/
 - **Possiede:** documents, document_versions.
 - **Ciclo di vita di una versione:** `fetched → processing → ready → active → superseded`, con uscita `failed`.
 - **API pubblica chiave:**
-  - `registerVersion(...)`: salva una nuova versione di una pagina ed emette l'evento `DocumentVersionFetched` nell'outbox, nella stessa transazione;
+  - `registerVersion(...)`: salva una nuova versione di una pagina e, **dopo il commit**, notifica l'evento `DocumentVersionFetched`;
   - `activateVersion(versionId)`: l'unico modo per rendere interrogabile una versione. Rifiuta versioni che non sono `ready`. Se attiva la v2, la v1 diventa `superseded` nella stessa transazione.
 
 ### `ingestion`
@@ -182,18 +181,19 @@ Un solo modulo, organizzato in due sottocartelle:
 `ingestion` dipende da `documents`. Se fosse `documents` a chiamare `ingestion` quando arriva una nuova versione, avremmo un ciclo.
 **Decisione:** `documents` pubblica un evento `DocumentVersionFetched`, di cui possiede il contratto. `ingestion` lo consuma dal worker. `documents` non importa nulla da `ingestion`.
 
-### Nuova versione transazionale: transactional outbox
-Salvare una pagina scaricata tocca tre sistemi (storage, Postgres, Redis), e solo Postgres è transazionale. L'affidabilità quindi la otteniamo con l'ordine delle operazioni:
+### Nuova versione: accodamento diretto + riconciliazione
+Salvare una pagina scaricata tocca tre sistemi (storage, Postgres, Redis), e solo Postgres è transazionale. L'affidabilità la otteniamo con l'ordine delle operazioni e con gli **stati espliciti** delle versioni:
 
 1. **Prima il file nello storage.** Se un passo successivo fallisce resta un file orfano, che un job di pulizia elimina. Un file orfano è innocuo; un record che punta a un file mancante no.
-2. **Una sola transazione Postgres** scrive la pagina (se nuova), la versione (`fetched`, chiave di storage, hash del contenuto) e una riga nella tabella **outbox** con l'evento `DocumentVersionFetched`. O si salva tutto, o niente.
-3. **Un relay nel worker** legge gli eventi non inviati, accoda il job BullMQ con `jobId = versionId` e li marca come inviati.
+2. **Una sola transazione Postgres** scrive la pagina (se nuova) e la versione (`fetched`, chiave di storage, hash del contenuto). O si salva tutto, o niente.
+3. **Dopo il commit**, `documents` notifica l'evento `DocumentVersionFetched` e il job di ingestion viene accodato con `jobId = versionId` (BullMQ scarta i doppioni). Se l'accodamento fallisce si logga e si prosegue: ci pensa il passo 4.
+4. **Riconciliazione:** un job periodico (ogni 5 minuti) rimette in coda le versioni rimaste `fetched` o `processing` oltre una soglia. Lo stesso vale per i crawl: l'API crea il CrawlRun `queued` nella transazione del sito e accoda con `jobId = crawlRunId`; un CrawlRun rimasto `queued` viene riaccodato.
 
-Garanzia: **at-least-once**, cioè il job può partire più di una volta ma mai zero. Di conseguenza **l'ingestion è idempotente per `versionId`**: se trova una versione già `ready`, non fa nulla.
+`documents` non conosce `ingestion` né BullMQ: definisce l'evento e un'interfaccia per notificarlo; è `apps/worker` a collegarla alla coda `ingestion`.
 
-L'outbox è infrastruttura generica (`platform/outbox`): ogni modulo ci scrive dentro la propria transazione. `sources` la usa per avviare i crawl quando un admin aggiunge un sito.
+Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto nel caso raro di un job perso. Di conseguenza **l'ingestion è idempotente per `versionId`**: se trova una versione già `ready`, non fa nulla. Una versione che esaurisce i ritentativi passa a `failed`, stato finale che la riconciliazione non riprende: niente cicli infiniti su una pagina che non si riesce a elaborare.
 
-Alternativa scartata: enqueue dopo il commit, con un reconciler che riaccoda le versioni rimaste `fetched`. Accoppia `documents` a BullMQ e lascia una finestra di stallo dopo un crash.
+**Alternativa scartata: transactional outbox** (evento scritto nella stessa transazione, relay verso BullMQ). Copre solo la perdita tra il commit e l'accodamento, mentre la riconciliazione copre anche i job persi da Redis o finiti tra i falliti. In più aggiunge una tabella, un relay e un polling.
 
 ## 6. Decisioni chiave
 
@@ -211,7 +211,7 @@ Alternativa scartata: enqueue dopo il commit, con un reconciler che riaccoda le 
 | Versione attiva | posseduta da `documents`, attivata via `activateVersion` | Un solo proprietario applica le regole del ciclo di vita |
 | Contesto nei chunk | intestazione con ristorante, pagina e sezione prima dell'embedding | Un chunk isolato non dice a quale ristorante si riferisce |
 | Chat e conversazioni | un modulo, due sottocartelle | Nessun altro consumatore oggi (YAGNI); il taglio resta facile |
-| Nuova versione → ingestion | file nello storage, poi una transazione con versione + evento in outbox; relay verso BullMQ | Nessun job perso né orfano; at-least-once con ingestion idempotente |
+| Nuova versione → ingestion | file nello storage, transazione con la versione, accodamento dopo il commit; riconciliazione periodica degli stati bloccati | Meno pezzi dell'outbox e copre più guasti; recupero in minuti, accettabile per una guida aggiornata settimanalmente |
 | Cambio modello di embedding | nuovo indice in staging, switch atomico del puntatore all'indice attivo | Niente downtime, niente stati misti, rollback immediato |
 
 ## 7. Limiti accettati
@@ -221,7 +221,7 @@ Alternativa scartata: enqueue dopo il commit, con un reconciler che riaccoda le 
 
 ## 8. Punti aperti (da chiudere nelle milestone successive)
 
-- **M2:** dettagli del relay dell'outbox (frequenza di polling, lock tra più worker, pulizia degli eventi inviati).
+- **M2:** soglie della riconciliazione (dopo quanto una versione `fetched` o `processing` è considerata bloccata).
 - **M2:** regole di crawling: profondità massima, numero massimo di pagine per sito, frequenza delle ri-scansioni, quali file collegati seguire.
 - **M3:** pagine aggiornate **durante** una re-indicizzazione dopo un cambio di modello. Scriviamo su entrambi gli indici o le accodiamo per il nuovo indice?
 - **M4:** con l'indice HNSW e filtri molto selettivi, la ricerca vettoriale può restituire meno di k risultati.
