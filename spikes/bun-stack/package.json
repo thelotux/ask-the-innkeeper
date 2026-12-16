@@ -1,0 +1,18 @@
+{
+  "name": "spike-bun-stack",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "spike": "bun run spike.ts"
+  },
+  "dependencies": {
+    "bullmq": "^6.7.15",
+    "fastify": "^5.12.10",
+    "ioredis": "^6.2.0",
+    "pg": "^8.23.1",
+    "playwright": "^1.66.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

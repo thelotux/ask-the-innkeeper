@@ -1,0 +1,44 @@
+{
+  "name": "rag-capstone",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:api": "bun --watch src/apps/api/main.ts",
+    "dev:worker": "bun --watch src/apps/worker/main.ts",
+    "start:api": "bun src/apps/api/main.ts",
+    "start:worker": "bun src/apps/worker/main.ts",
+    "infra:up": "supabase start && docker compose up -d",
+    "infra:down": "docker compose down && supabase stop",
+    "db:generate": "drizzle-kit generate",
+    "db:custom": "drizzle-kit generate --custom",
+    "db:migrate": "drizzle-kit migrate",
+    "db:studio": "drizzle-kit studio",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "boundaries": "depcruise src --config .dependency-cruiser.cjs",
+    "test": "bun test",
+    "check": "bun run typecheck && bun run lint && bun run boundaries && bun run test"
+  },
+  "trustedDependencies": [
+    "supabase"
+  ],
+  "dependencies": {
+    "bullmq": "^6.7.15",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.10",
+    "ioredis": "^6.2.0",
+    "pino": "^10.4.0",
+    "postgres": "^3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/bun": "^1.4.5",
+    "dependency-cruiser": "^18.9.1",
+    "drizzle-kit": "^0.31.11",
+    "pino-pretty": "^13.2.0",
+    "supabase": "^3.6.0",
+    "typescript": "^6"
+  }
+}

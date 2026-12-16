@@ -1,0 +1,15 @@
+# Infrastruttura minima per il test di prova dello stack su Bun.
+# Porte non standard per non scontrarsi con altri servizi locali.
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: spike
+      POSTGRES_PASSWORD: spike
+      POSTGRES_DB: spike
+    ports:
+      - "5440:5432"
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6390:6379"

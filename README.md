@@ -1,0 +1,84 @@
+# RAG Capstone — Production-Ready RAG System
+
+Progetto didattico: una **guida ai ristoranti interrogabile in linguaggio naturale**.
+La conoscenza arriva dal crawling dei siti web dei ristoranti e viene interrogata con un RAG (solo chunk e vettori),
+con risposte che citano le pagine di origine.
+
+Stack: TypeScript su Bun, Fastify, Supabase (PostgreSQL + pgvector + FTS, Storage), Drizzle ORM,
+Redis + BullMQ, Playwright per il crawling.
+Monolite modulare con due processi (API server + worker).
+
+## Milestone
+
+| Milestone | Obiettivo             | Stato                          |
+| --------- | --------------------- | ------------------------------ |
+| M1        | System Design         | Completata                     |
+| M2        | Document Ingestion    | In corso: scheletro completato |
+| M3        | Chunking & Embeddings | —                              |
+| M4        | Retrieval             | —                              |
+| M5        | Chat API              | —                              |
+| M6        | Knowledge Management  | —                              |
+| M7        | Production Readiness  | —                              |
+
+## Documenti di design
+
+- [M1 · Task 1 — Backend architecture](docs/m1/01-backend-architecture.md) ✅
+- [M1 · Task 2 — Database design](docs/m1/02-database-design.md) ✅
+- [M1 · Task 3 — Data flow](docs/m1/03-data-flow.md) ✅
+- [Spike — Stack su Bun](spikes/bun-stack/README.md) ✅
+
+## Sviluppo locale
+
+Requisiti: Bun, Docker Desktop in esecuzione.
+
+```bash
+bun install
+cp .env.example .env
+bun run infra:up        # Supabase locale (Postgres, pooler, Storage, Studio) + Redis
+bun run db:migrate      # applica le migrazioni in drizzle/
+```
+
+Avvio dei due processi, ciascuno nel suo terminale:
+
+```bash
+bun run dev:api
+```
+
+```bash
+bun run dev:worker
+```
+
+Controlli (gli stessi da far girare in CI):
+
+```bash
+bun run check           # typecheck + lint + confini tra moduli + test
+```
+
+Altri comandi:
+
+| Comando               | Cosa fa                                                          |
+| --------------------- | ---------------------------------------------------------------- |
+| `bun run db:generate` | genera una migrazione dagli schemi Drizzle (da rileggere sempre) |
+| `bun run db:custom`   | crea una migrazione SQL vuota, da scrivere a mano                |
+| `bun run db:studio`   | Drizzle Studio per consultare i dati                             |
+| `bun run infra:down`  | ferma Redis e Supabase                                           |
+
+Endpoint utili in locale:
+
+- API: `http://127.0.0.1:3000/health/live`, `/health/ready`
+- Supabase Studio: `http://127.0.0.1:54323`
+
+## Struttura
+
+```
+src/
+  apps/        # entrypoint: api/ (Fastify), worker/ (BullMQ)
+  modules/     # moduli di dominio; ognuno ha il suo schema Drizzle in infra/schema.ts
+  platform/    # infrastruttura condivisa: config, db, queue, outbox, osservabilità
+drizzle/       # migrazioni SQL (generate da drizzle-kit o scritte a mano)
+supabase/      # configurazione dello stack locale Supabase
+tests/         # test unitari e d'integrazione (bun test)
+```
+
+I confini tra moduli sono verificati da dependency-cruiser (`bun run boundaries`):
+un modulo usa un altro modulo solo dal suo `index.ts`; `platform/` non conosce i moduli.

@@ -1,0 +1,227 @@
+# M1 · Task 1 — Backend architecture
+
+Stato: **decisioni prese, da rivedere col reviewer**
+Aggiornato: 2026-12-16
+
+## 0. Il prodotto
+
+Una **guida ai ristoranti interrogabile in linguaggio naturale**, per utenti finali. Esempio: «Dove posso mangiare vegano sui Navigli?».
+
+- **Fonte della conoscenza:** i **siti web dei ristoranti**. Un admin inserisce l'URL del sito; il sistema lo scansiona (crawling), ne estrae i contenuti e li tiene aggiornati con ri-scansioni periodiche.
+- **Tutto passa dal RAG:** ogni domanda è risolta con una ricerca su chunk e vettori. **Niente dati strutturati estratti** (orari, prezzi, piatti come campi a sé): la conoscenza è solo testo diviso in chunk, con i relativi vettori.
+- **Niente multi-tenancy:** c'è un'unica guida. Gli utenti hanno due ruoli: **admin** (gestisce i siti) e **utente** (fa chat).
+- **Citazioni:** ogni risposta cita la pagina del sito da cui viene, con il suo URL.
+
+## 1. Forma del sistema
+
+Monolite modulare: **un solo codebase, due processi**.
+
+| Processo | Entrypoint | Cosa fa |
+|---|---|---|
+| API server | `apps/api` | Avvia Fastify, registra le route dei moduli, gestisce HTTP e SSE |
+| Worker | `apps/worker` | Avvia BullMQ e registra i job handler dei moduli (crawling, ingestion, relay dell'outbox) |
+| Evaluation (M7) | `apps/eval` | CLI per valutare retrieval e risposte |
+
+`workers` **non è un modulo**: è un processo. Il codice di un job sta nel modulo che possiede quel lavoro, per esempio `ingestion/jobs/`. Il worker si limita a registrarlo. Se un giorno il worker gira su macchine separate, cambia il deploy e il codice resta com'è.
+
+### Runtime: Bun
+Tutti i processi girano su **Bun**, che esegue TypeScript senza build, è compatibile con npm e include un test runner.
+
+**Regola:** niente API specifiche di Bun nel codice applicativo. Usiamo librerie npm standard (Fastify, BullMQ, client Postgres npm), così si può tornare a Node.js senza riscrivere nulla.
+
+Stato del supporto (verificato nelle docs ufficiali, 2026-12-16):
+- **BullMQ:** supporto ufficiale per Bun.
+- **Fastify:** non dichiarato ufficialmente; si appoggia a `node:http`, che Bun indica come completamente implementato.
+- **Playwright** (serve per i siti che generano i contenuti in JavaScript): i requisiti ufficiali elencano solo Node.js; dalla 1.65 il test runner gira su Bun con limitazioni.
+
+**Rischio e via d'uscita:** se il browser headless dà problemi, solo il worker di crawling gira su Node.js; i processi separati lo permettono senza toccare l'architettura.
+
+**Test di prova (2026-12-16): superato.** Fastify, BullMQ (con ioredis), Playwright e Postgres con pgvector funzionano insieme sotto Bun 1.3.5. Dettagli e lezioni in [spikes/bun-stack](../../spikes/bun-stack/README.md).
+
+### Database: Supabase, con connessione diretta
+**Supabase è la piattaforma:** Postgres con pgvector e full-text search, migrazioni SQL con la CLI, Storage per i file scaricati, Studio per consultare i dati. In locale la CLI avvia tutto in Docker. Redis resta a parte, per BullMQ.
+
+**API e worker parlano con Postgres direttamente**, con un driver Postgres, **non** con `supabase-js`/PostgREST:
+- le operazioni atomiche (`registerVersion`, `activateVersion`, aggiunta di un sito, eliminazioni) sono **transazioni normali nel codice dei moduli**. `supabase-js` non raggruppa più query in una transazione: con PostgREST ognuna diventerebbe una funzione SQL nel database;
+- nessun passaggio HTTP in più nel percorso della chat (budget di 3 s al primo token);
+- `supabase-js` solo per lo Storage (e per Auth, se lo useremo in M6).
+
+**Pooler in modalità transaction da subito**, anche in locale (`[db.pooler] enabled = true` in `config.toml`), così lo sviluppo si comporta come la produzione:
+- ogni container ha un pool piccolo; il pooler condivide poche connessioni reali tra tutti;
+- vincoli: niente prepared statement, niente funzionalità di sessione (`LISTEN/NOTIFY`, advisory lock di sessione). Il relay dell'outbox usa `SELECT … FOR UPDATE SKIP LOCKED` dentro una transazione;
+- **le migrazioni usano la connessione diretta**, non il pooler.
+
+**Regola per il worker:** mai tenere aperta una transazione durante il lavoro lento (download con Playwright, chiamate di embedding). Prima il lavoro, poi una transazione breve per salvare.
+
+**Accesso ai dati: Drizzle ORM.**
+- Lo **schema è in TypeScript**, ogni modulo ha il suo in `infra/schema.ts`. È l'unica fonte di verità: i tipi derivano direttamente da lì.
+- Le **migrazioni le genera `drizzle-kit`** nella cartella `drizzle/` e **vanno sempre rilette**. Quello che Drizzle non esprime (es. i permessi della Data API) si scrive a mano in una migrazione SQL personalizzata.
+- La CLI di Supabase serve solo ad avviare lo stack locale, non gestisce le migrazioni: due strumenti di migrazione porterebbero a schema e database disallineati.
+- Driver: postgres.js **v3** (quello documentato da Drizzle e Supabase; la v4 cambia la tipizzazione dei parametri), con `prepare: false` per il pooler.
+- Gli schemi Drizzle possono importare gli schemi di altri moduli **solo** per dichiarare le foreign key: è l'unica eccezione alla regola dell'`index.ts`, verificata da dependency-cruiser.
+
+**Redis e connessioni "mezze aperte".** Le connessioni Redis con comandi brevi (API, producer delle code) usano un `socketTimeout`: se Redis sparisce dietro un proxy che tiene aperto il socket, il client non riceve mai un errore e resterebbe appeso per sempre. Le connessioni bloccanti dei Worker BullMQ non lo usano, perché per loro un'attesa lunga è normale. I controlli di salute hanno sempre un timeout proprio.
+
+**Sicurezza:**
+- **Data API (PostgREST) non usata, quindi chiusa:** niente permessi sulle tabelle per i ruoli `anon`, `authenticated` e `service_role`, né sulle tabelle esistenti né su quelle future. Superficie d'attacco ridotta: il database non è interrogabile via HTTP.
+- **Ruolo dedicato per l'applicazione**, con permessi solo sulle tabelle che usa; un ruolo separato, più potente, solo per le migrazioni. Mai il superuser `postgres` a runtime.
+- **Restrizioni di rete** sul database in produzione: accesso solo dagli IP dei nostri container. Su Supabase valgono sia per il pooler sia per la connessione diretta.
+- Credenziali solo come variabili d'ambiente segrete. Nessuna chiave `service_role` nel codice.
+
+## 2. Struttura delle cartelle
+
+```
+src/
+  apps/
+    api/          # bootstrap Fastify
+    worker/       # bootstrap BullMQ
+    eval/         # (M7)
+  modules/
+    identity/
+    sources/
+    documents/
+    ingestion/
+    retrieval/
+    chat/
+  platform/       # infrastruttura condivisa, senza logica di business
+    config/
+    db/           # pool Postgres (via pooler Supabase), transazioni
+    queue/        # connessione Redis, factory di code/worker BullMQ
+    storage/      # interfaccia FileStorage + adapter Supabase Storage
+    ai/           # interfacce ChatModel, EmbeddingProvider, Reranker + adapter
+    http/         # error handler, auth hook, idempotency, request context
+    outbox/       # tabella outbox + relay verso BullMQ
+    observability/# logger, metriche, tracing
+```
+
+Struttura interna di ogni modulo:
+
+```
+modules/<nome>/
+  index.ts        # API pubblica: l'UNICO file importabile da altri moduli
+  domain/         # entità, regole, stati
+  application/    # use case
+  infra/          # repository SQL, adapter
+  http/           # route Fastify (se il modulo espone API)
+  jobs/           # job handler (se il modulo ha lavoro asincrono)
+```
+
+## 3. Moduli
+
+### `identity`
+- **Responsabilità:** autenticazione, utenti e ruoli (`admin`, `user`). Per ogni richiesta risolve il **RequestContext**: `userId` e `role`.
+- **Possiede:** users, credenziali.
+
+### `sources`
+- **Responsabilità:** i **siti dei ristoranti** da monitorare e il loro **crawling**:
+  - scoperta delle pagine del sito (link interni, sitemap), restando sul dominio di partenza;
+  - rispetto di robots.txt e limiti di frequenza delle richieste;
+  - download delle pagine, con browser headless per i siti in JavaScript, e dei file collegati (menu in PDF);
+  - **rilevamento delle modifiche** tramite hash del contenuto: una pagina cambiata diventa una nuova versione, una pagina uguale non produce nulla, una pagina sparita viene eliminata;
+  - ri-scansione periodica (job ripetuti BullMQ).
+- **Possiede:** sources (i siti), crawl_runs (le singole scansioni).
+- **Usa:** `documents`, per registrare pagine e nuove versioni.
+
+### `documents`
+- **Responsabilità:** le **pagine** scaricate (un documento = un URL di un sito), il file originale nello storage (HTML o PDF), il **ciclo di vita delle versioni** e l'eliminazione.
+- **Possiede:** documents, document_versions.
+- **Ciclo di vita di una versione:** `fetched → processing → ready → active → superseded`, con uscita `failed`.
+- **API pubblica chiave:**
+  - `registerVersion(...)`: salva una nuova versione di una pagina ed emette l'evento `DocumentVersionFetched` nell'outbox, nella stessa transazione;
+  - `activateVersion(versionId)`: l'unico modo per rendere interrogabile una versione. Rifiuta versioni che non sono `ready`. Se attiva la v2, la v1 diventa `superseded` nella stessa transazione.
+
+### `ingestion`
+- **Responsabilità:** la pipeline asincrona parse → clean → chunk → embed → index:
+  - **parse e pulizia:** estrae il testo da HTML e PDF e toglie il rumore (navigazione, footer ripetuti, banner dei cookie, widget di prenotazione), mantenendo titoli e sezioni;
+  - **chunking** configurabile, rispettando le sezioni della pagina;
+  - **contesto nel chunk:** prima dell'embedding a ogni chunk si antepone un'intestazione con il nome del ristorante, il titolo della pagina e la sezione. Senza, un chunk come "Tagliatelle al ragù 14 €" non dice di quale ristorante parla;
+  - embedding e indicizzazione, retry, job falliti;
+  - gestione degli **indici di embedding** (generazioni) e della re-indicizzazione.
+- **Possiede:** chunks, chunk_embeddings, embedding_indexes.
+- **Usa:** `documents` (legge la versione, aggiorna lo stato, chiama `activateVersion`), `platform/ai` e `platform/storage`.
+
+### `retrieval`
+- **Responsabilità:** dense search (pgvector), sparse search (FTS), hybrid con Reciprocal Rank Fusion, reranking e filtri.
+- **Possiede:** nessuna tabella. **Legge** in SQL le tabelle dei chunk di `ingestion`, delle pagine di `documents` e dei siti di `sources`.
+- **Filtri sempre applicati dentro la query:** versione attiva, pagina non eliminata, sito attivo, indice di embedding attivo. Opzionale: limitare la ricerca a uno o più siti.
+
+### `chat`
+Un solo modulo, organizzato in due sottocartelle:
+- `conversations/`: CRUD di conversazioni e messaggi, storico.
+- `orchestration/`: riceve la domanda, chiama il retrieval, costruisce contesto e prompt, fa lo streaming SSE dall'LLM, estrae le citazioni e salva la risposta.
+- **Possiede:** conversations, messages, message_citations.
+- **Prompt:** template versionati nel repository. Ogni messaggio registra l'id e la versione del prompt usato.
+
+## 4. Regole del codebase
+
+1. **Un modulo scrive solo sulle proprie tabelle.** Per cambiare lo stato di un altro modulo, ne chiama l'API pubblica (`index.ts`).
+2. **Eccezione motivata:** `retrieval` legge direttamente in SQL i chunk, le pagine e i siti, perché la hybrid search con i suoi filtri deve essere un'unica query efficiente. In cambio accettiamo l'accoppiamento allo schema: chi ne è proprietario deve tenerne conto quando lo modifica.
+3. **Nessuna dipendenza circolare tra moduli.** Da verificare automaticamente in CI con un tool di dependency linting.
+4. **`platform/` non conosce i moduli**: dipendono i moduli da `platform`, mai il contrario.
+5. **L'LLM vede solo contenuto valido:** versione attiva, pagina non eliminata, sito attivo. La garanzia è strutturale (filtro nella query), non affidata a un controllo successivo.
+
+## 5. Grafo delle dipendenze
+
+```
+            identity ◄──────────────────────────────┐
+                                                    │
+ sources ───► documents ◄──── ingestion             │
+    ▲             ▲              ▲                  │
+    └─────────────┴── retrieval ─┘  (sola lettura)  │
+                          ▲                         │
+                        chat ───────────────────────┘
+```
+
+- `sources → documents` (registra pagine e versioni)
+- `ingestion → documents` (stato delle versioni, attivazione)
+- `retrieval`: sola lettura SQL sulle tabelle di `ingestion`, `documents` e `sources`
+- `chat → retrieval`, `chat → identity`
+- Le route admin di `sources` usano `identity` per verificare il ruolo.
+
+### Come parte l'ingestion senza creare un ciclo
+`ingestion` dipende da `documents`. Se fosse `documents` a chiamare `ingestion` quando arriva una nuova versione, avremmo un ciclo.
+**Decisione:** `documents` pubblica un evento `DocumentVersionFetched`, di cui possiede il contratto. `ingestion` lo consuma dal worker. `documents` non importa nulla da `ingestion`.
+
+### Nuova versione transazionale: transactional outbox
+Salvare una pagina scaricata tocca tre sistemi (storage, Postgres, Redis), e solo Postgres è transazionale. L'affidabilità quindi la otteniamo con l'ordine delle operazioni:
+
+1. **Prima il file nello storage.** Se un passo successivo fallisce resta un file orfano, che un job di pulizia elimina. Un file orfano è innocuo; un record che punta a un file mancante no.
+2. **Una sola transazione Postgres** scrive la pagina (se nuova), la versione (`fetched`, chiave di storage, hash del contenuto) e una riga nella tabella **outbox** con l'evento `DocumentVersionFetched`. O si salva tutto, o niente.
+3. **Un relay nel worker** legge gli eventi non inviati, accoda il job BullMQ con `jobId = versionId` e li marca come inviati.
+
+Garanzia: **at-least-once**, cioè il job può partire più di una volta ma mai zero. Di conseguenza **l'ingestion è idempotente per `versionId`**: se trova una versione già `ready`, non fa nulla.
+
+L'outbox è infrastruttura generica (`platform/outbox`): ogni modulo ci scrive dentro la propria transazione. `sources` la usa per avviare i crawl quando un admin aggiunge un sito.
+
+Alternativa scartata: enqueue dopo il commit, con un reconciler che riaccoda le versioni rimaste `fetched`. Accoppia `documents` a BullMQ e lascia una finestra di stallo dopo un crash.
+
+## 6. Decisioni chiave
+
+| Decisione | Esito | Perché |
+|---|---|---|
+| Fonte dei dati | crawling dei siti dei ristoranti a partire da un URL | Dominio concreto; il sync dei siti mette alla prova versioning e ingestion asincrona |
+| Conoscenza | **solo chunk e vettori**, nessun dato strutturato estratto | Tutto passa dal RAG; design più semplice |
+| Multi-tenancy | **nessuna**: una sola guida, ruoli `admin` e `user` | I contenuti sono pubblici; i tenant non servono al prodotto |
+| Runtime | Bun, senza API specifiche di Bun nel codice | Velocità e TypeScript nativo; resta possibile tornare a Node.js |
+| Database | Supabase come piattaforma; API e worker con connessione diretta tramite pooler (transaction), non `supabase-js` | Transazioni nel codice dei moduli, nessun passaggio HTTP nella chat, Data API chiusa |
+| Workers | processo, non modulo | Il codice segue il dominio, il deploy segue il processo |
+| LLM / embeddings / reranker | adapter dietro interfacce in `platform/ai` | Provider intercambiabili; non sono logica di business |
+| Proprietà dei chunk | `ingestion` scrive, `retrieval` legge in SQL | Hybrid search con filtri in un'unica query |
+| Filtri del retrieval | dentro la query SQL | Il post-filtering riduce la recall |
+| Versione attiva | posseduta da `documents`, attivata via `activateVersion` | Un solo proprietario applica le regole del ciclo di vita |
+| Contesto nei chunk | intestazione con ristorante, pagina e sezione prima dell'embedding | Un chunk isolato non dice a quale ristorante si riferisce |
+| Chat e conversazioni | un modulo, due sottocartelle | Nessun altro consumatore oggi (YAGNI); il taglio resta facile |
+| Nuova versione → ingestion | file nello storage, poi una transazione con versione + evento in outbox; relay verso BullMQ | Nessun job perso né orfano; at-least-once con ingestion idempotente |
+| Cambio modello di embedding | nuovo indice in staging, switch atomico del puntatore all'indice attivo | Niente downtime, niente stati misti, rollback immediato |
+
+## 7. Limiti accettati
+
+- **Domande con vincoli precisi** («aperto dopo le 22», «sotto i 20 €»): con la sola ricerca semantica il risultato è *best effort*. L'embedding non confronta orari o prezzi, e se il chunk giusto non entra nei top-k l'LLM non lo vede. Lo misuriamo in M7 con domande di valutazione dedicate. Se serve, possiamo aggiungere metadata ai chunk senza cambiare l'architettura.
+- **Contenuti in immagine** (menu fotografati, locandine): senza OCR non entrano nella conoscenza. Decidiamo in M2 se aggiungerlo.
+
+## 8. Punti aperti (da chiudere nelle milestone successive)
+
+- **M2:** dettagli del relay dell'outbox (frequenza di polling, lock tra più worker, pulizia degli eventi inviati).
+- **M2:** regole di crawling: profondità massima, numero massimo di pagine per sito, frequenza delle ri-scansioni, quali file collegati seguire.
+- **M3:** pagine aggiornate **durante** una re-indicizzazione dopo un cambio di modello. Scriviamo su entrambi gli indici o le accodiamo per il nuovo indice?
+- **M4:** con l'indice HNSW e filtri molto selettivi, la ricerca vettoriale può restituire meno di k risultati.
