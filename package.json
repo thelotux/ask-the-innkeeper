@@ -18,7 +18,8 @@
     "format": "biome check --write .",
     "boundaries": "depcruise src --config .dependency-cruiser.cjs",
     "test": "bun test",
-    "check": "bun run typecheck && bun run lint && bun run boundaries && bun run test"
+    "check": "bun run typecheck && bun run lint && bun run boundaries && bun run test",
+    "crawl": "bun scripts/crawl.ts"
   },
   "trustedDependencies": [
     "supabase"

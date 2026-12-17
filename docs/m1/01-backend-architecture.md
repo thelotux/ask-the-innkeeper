@@ -225,6 +225,7 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 ## 7. Limiti accettati
 
 - **Domande con vincoli precisi** («aperto dopo le 22», «sotto i 20 €»): con la sola ricerca semantica il risultato è *best effort*. L'embedding non confronta orari o prezzi, e se il chunk giusto non entra nei top-k l'LLM non lo vede. Lo misuriamo in M7 con domande di valutazione dedicate. Se serve, possiamo aggiungere metadata ai chunk senza cambiare l'architettura.
+- **Contenuti che dipendono dalla data** (es. "Oggi, giovedì: 12:00–16:30" calcolato dal JavaScript del sito): l'impronta della pagina cambia a ogni crawl anche se il sito non è stato modificato, quindi nasce una versione in più a ogni riscansione. Lo accettiamo: costa poco (una pagina rielaborata a settimana per sito) e filtrare queste parti rischierebbe di nascondere anche un cambio di orario vero. Visto sul primo sito reale di prova.
 - **Contenuti in immagine** (menu fotografati, locandine): senza OCR non entrano nella conoscenza. Decidiamo in M2 se aggiungerlo.
 
 ## 8. Punti aperti (da chiudere nelle milestone successive)
