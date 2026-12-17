@@ -18,11 +18,12 @@ const aiEnvSchema = z.object({
   OPENROUTER_BASE_URL: z.url().default("https://openrouter.ai/api/v1"),
   EMBEDDING_MODEL: z.string().min(1).default("openai/text-embedding-3-small"),
   EMBEDDING_DIMENSION: z.coerce.number().int().positive().default(1536),
+  RERANK_MODEL: z.string().min(1).default("cohere/rerank-5-pro"),
 });
 
 export type AiEnv = z.infer<typeof aiEnvSchema>;
 
-/** Configurazione degli embedding; letta solo da chi li usa (worker, e in M4 l'API). */
+/** Configurazione di embedding e rerank; letta solo da chi li usa (worker, API, script). */
 export function loadAiEnv(source: Record<string, string | undefined> = process.env): AiEnv {
   const parsed = aiEnvSchema.safeParse(source);
   if (!parsed.success) {

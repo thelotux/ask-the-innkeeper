@@ -20,7 +20,9 @@
     "test": "bun test",
     "check": "bun run typecheck && bun run lint && bun run boundaries && bun run test",
     "crawl": "bun scripts/crawl.ts",
-    "request-crawl": "bun scripts/request-crawl.ts"
+    "request-crawl": "bun scripts/request-crawl.ts",
+    "search": "bun scripts/search.ts",
+    "eval:retrieval": "bun scripts/eval-retrieval.ts"
   },
   "trustedDependencies": [
     "supabase"

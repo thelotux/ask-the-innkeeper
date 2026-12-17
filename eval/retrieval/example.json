@@ -1,0 +1,11 @@
+{
+  "description": "Example questions about an invented restaurant: they show the format. A result is correct if it meets one of the `expected` criteria: page (path) and, if given, parts of the section heading or of the text. Empty `expected`: the site doesn't have the answer, and no chunk should reach the LLM.",
+  "rootUrl": "https://trattoriadelpozzo.example/",
+  "questions": [
+    {
+      "question": "quanto costa la carbonara?",
+      "expected": [{ "path": "/menu", "heading": "Primi" }]
+    },
+    { "question": "avete il sushi?", "expected": [] }
+  ]
+}

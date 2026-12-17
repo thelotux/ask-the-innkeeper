@@ -14,8 +14,8 @@ Monolite modulare con due processi (API server + worker).
 | --------- | --------------------- | ---------------------------------------------- |
 | M1        | System Design         | Completata                                     |
 | M2        | Document Ingestion    | Completata                                     |
-| M3        | Chunking & Embeddings | In corso: chunk, embedding e attivazione fatti |
-| M4        | Retrieval             | —                                              |
+| M3        | Chunking & Embeddings | Completata                                     |
+| M4        | Retrieval             | In corso: ricerca ibrida, rerank e valutazione |
 | M5        | Chat API              | —                                              |
 | M6        | Knowledge Management  | —                                              |
 | M7        | Production Readiness  | —                                              |
@@ -57,6 +57,13 @@ bun run request-crawl https://www.ristorante.it "Nome del ristorante"
 ```
 
 Il worker scarica le pagine, le salva come versioni e le pulisce in Markdown (file `.md` accanto all'originale nel bucket `pages`); poi divide il Markdown in chunk per sezione, calcola gli embedding con OpenRouter (`openai/text-embedding-3-small`) e attiva la versione. Serve `OPENROUTER_API_KEY` nel `.env` (vedi `.env.example`): senza, il worker non parte. Per vedere solo cosa prenderebbe il crawler, senza database né code: `bun run crawl <url>`.
+
+Per provare la ricerca e per confrontare le strategie sul set di valutazione (chiamate vere a OpenRouter):
+
+```bash
+bun run search "che vini avete?"     # --strategy dense|sparse|hybrid|hybrid-rerank, --top 10
+bun run eval:retrieval --details      # @1, @3, @10, MRR per strategia
+```
 
 Controlli (gli stessi da far girare in CI):
 

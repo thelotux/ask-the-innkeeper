@@ -43,7 +43,8 @@ describe("chunk per sezione", () => {
     const chunks = chunkMarkdown(md, { maxTokens: 400, minTokens: 10 });
     expect(chunks).toHaveLength(1);
     expect(chunks[0]?.heading).toBe("Chieti › Storia");
-    expect(chunks[0]?.content.startsWith("Dal 1950")).toBe(true);
+    // Il titolo della sezione unita resta nel testo, così si può ancora cercare.
+    expect(chunks[0]?.content.startsWith("**Chieti**\n\nDal 1950")).toBe(true);
   });
 
   test("una pagina con una sola sezione corta tiene il suo titolo", () => {

@@ -162,7 +162,7 @@ modules/<nome>/
     - i link diventano testo semplice, quelli interni alla pagina ("torna su") si tolgono;
     - i PDF si leggono con unpdf; senza OCR un PDF di sole immagini non dà testo.
     - Una pagina senza testo dopo la pulizia fallisce subito (ritentare non cambierebbe nulla); un errore temporaneo si ritenta 5 volte, poi la versione è `failed`.
-  - **chunking (deciso in M3):** un chunk per sezione del Markdown.
+  - **chunking (deciso in M3):** un chunk per sezione del Markdown. Una sezione corta unita alla successiva porta con sé il suo titolo in grassetto, così resta cercabile.
     - Una sezione inizia a un titolo di livello 1–3; sul menu sono le portate. Il percorso dei titoli ("Il menù › Antipasti") è il titolo del chunk.
     - I titoli più piccoli (un piatto) restano attaccati ai paragrafi che li seguono: un piatto non si separa dal suo prezzo.
     - Una sezione oltre **~400 token** si divide tra un blocco e l'altro, senza sovrapposizione; ogni pezzo tiene lo stesso titolo. Una sezione sotto ~30 token si unisce alla successiva.
@@ -179,6 +179,14 @@ modules/<nome>/
 - **Responsabilità:** dense search (pgvector), sparse search (FTS), hybrid con Reciprocal Rank Fusion, reranking e filtri.
 - **Possiede:** nessuna tabella. **Legge** in SQL le tabelle dei chunk di `ingestion`, delle pagine di `documents` e dei siti di `sources`.
 - **Filtri sempre applicati dentro la query:** versione attiva, pagina non eliminata, sito attivo, indice di embedding attivo. Opzionale: limitare la ricerca a uno o più siti.
+- **Come cerca (deciso in M4):**
+  1. il vettore della domanda si calcola fuori da ogni transazione;
+  2. in una transazione di sola lettura: ricerca per vettori (HNSW, distanza coseno, scansione iterativa `relaxed_order` ed `ef_search` 100 perché i filtri non tolgano risultati) e ricerca testuale in italiano, 40 candidati ciascuna. Nella ricerca testuale le parole della domanda sono in **OR**: in AND una domanda come "quanto costa la pizza fritta?" non troverebbe nulla, perché "costa" non è nel testo;
+  3. **Reciprocal Rank Fusion** (k = 60) sulle due classifiche: conta solo la posizione, perché similarità e punteggio testuale non sono confrontabili;
+  4. i primi 20 vanno al **reranker** (`cohere/rerank-5-pro` via OpenRouter, timeout 2 s), che ne restituisce al massimo 10. Se il reranker fallisce si tiene l'ordine della fusione, senza taglio, e si registra un avviso: meglio una risposta un po' meno precisa che nessuna;
+  5. **taglio:** all'LLM passano solo i chunk con almeno **metà del punteggio del migliore**. I punteggi del reranker cambiano molto da domanda a domanda (il chunk giusto può valere 0,2 o 0,8), quindi una soglia fissa taglierebbe risposte giuste. Se anche il migliore è sotto **0,15**, il sito non ha la risposta e all'LLM non va nessun chunk: la chat potrà dire che non lo sa. Sul set di valutazione, nelle domande senza risposta il migliore prende 0,008–0,093, in quelle con risposta almeno 0,199;
+  6. se l'indice attivo è di un modello diverso da quello della domanda, la ricerca si rifiuta: vettori di modelli diversi non sono confrontabili.
+- **Valutazione:** `bun run eval:retrieval` fa passare un set fisso di domande (`eval/retrieval/`) e confronta le quattro strategie (solo vettori, solo testo, ibrida, ibrida + rerank) con @1, @3, @10 e MRR. Le metriche si calcolano su quello che andrebbe all'LLM, dopo il taglio. Prima misura (2026-12-18), 20 domande con risposta e 5 senza sul sito della trattoria: ibrida + rerank @1 85%, @3 100%, MRR 0,92, in media 3,1 chunk all'LLM, nessun chunk per 5 domande senza risposta su 5; solo vettori @1 80%, MRR 0,87, sempre 10 chunk; mediana ~0,8 s a domanda. Il set è piccolo e le domande sono state scritte guardando i chunk: i numeri sono un'indicazione, non una misura della qualità.
 
 ### `chat`
 Un solo modulo, organizzato in due sottocartelle:
@@ -254,6 +262,7 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 | Contesto nei chunk | intestazione con ristorante, pagina e sezione prima dell'embedding | Un chunk isolato non dice a quale ristorante si riferisce |
 | Chunk | uno per sezione, diviso oltre ~400 token, nessuna sovrapposizione | Una domanda come "che antipasti avete?" trova la portata intera in un chunk |
 | Modello di embedding | `openai/text-embedding-3-small` via OpenRouter, 1536 dimensioni | Scelta dell'utente: economico, multilingue, sotto il limite di 2000 dimensioni dell'indice HNSW |
+| Ricerca | ibrida (vettori + testo in OR) con RRF, poi rerank `cohere/rerank-5-pro` | Sul set di valutazione è la variante migliore; il testo recupera i nomi precisi ("vini"), il reranker sistema l'ordine |
 | Chat e conversazioni | un modulo, due sottocartelle | Nessun altro consumatore oggi (YAGNI); il taglio resta facile |
 | Nuova versione → ingestion | file nello storage, transazione con la versione, accodamento dopo il commit; riconciliazione periodica degli stati bloccati | Meno pezzi dell'outbox e copre più guasti; recupero in minuti, accettabile per una guida aggiornata settimanalmente |
 | Cambio modello di embedding | nuovo indice in staging, switch atomico del puntatore all'indice attivo | Niente downtime, niente stati misti, rollback immediato |
@@ -267,4 +276,4 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 ## 8. Punti aperti (da chiudere nelle milestone successive)
 
 - **M3:** pagine aggiornate **durante** una re-indicizzazione dopo un cambio di modello. Scriviamo su entrambi gli indici o le accodiamo per il nuovo indice?
-- **M4:** con l'indice HNSW e filtri molto selettivi, la ricerca vettoriale può restituire meno di k risultati.
+- **M4 (chiuso):** con filtri selettivi l'indice HNSW poteva restituire meno di k risultati: si usa la scansione iterativa di pgvector (`hnsw.iterative_scan = relaxed_order`).
