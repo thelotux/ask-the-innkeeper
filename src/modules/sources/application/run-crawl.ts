@@ -1,6 +1,6 @@
 import { type DocumentsDeps, markMissingPages, registerVersion } from "@modules/documents";
 import type { Db } from "@platform/db/client";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { createCrawlRules } from "../domain/crawl-rules";
 import { loadRobotsPolicy } from "../infra/robots";
 import { crawlRuns, sources } from "../infra/schema";
@@ -68,11 +68,17 @@ export async function runCrawl(
     return { outcome: "skipped", reason: `crawl già ${run.status}` };
   }
 
+  // Ogni aggiornamento vale solo se il crawl è ancora aperto: se nel frattempo la
+  // riconciliazione l'ha chiuso come bloccato, questo job non lo riapre.
+  const isOpen = and(
+    eq(crawlRuns.id, crawlRunId),
+    inArray(crawlRuns.status, ["queued", "running"]),
+  );
   const finish = (values: Partial<typeof crawlRuns.$inferInsert>) =>
     db
       .update(crawlRuns)
       .set({ finishedAt: sql`now()`, ...values })
-      .where(eq(crawlRuns.id, crawlRunId));
+      .where(isOpen);
 
   if (run.sourceStatus !== "active") {
     const reason = `il sito non è attivo (${run.sourceStatus})`;
@@ -80,10 +86,12 @@ export async function runCrawl(
     return { outcome: "failed", reason };
   }
 
-  await db
+  const started = await db
     .update(crawlRuns)
     .set({ status: "running", startedAt: sql`now()`, error: null })
-    .where(eq(crawlRuns.id, crawlRunId));
+    .where(isOpen)
+    .returning({ id: crawlRuns.id });
+  if (started.length === 0) return { outcome: "skipped", reason: "crawl chiuso nel frattempo" };
 
   let fetcher: PageFetcher | undefined;
   try {
@@ -167,10 +175,7 @@ export async function runCrawl(
     const message = shorten((error as Error).message);
     await (options.isLastAttempt
       ? finish({ status: "failed", error: message })
-      : db
-          .update(crawlRuns)
-          .set({ status: "queued", error: message })
-          .where(eq(crawlRuns.id, crawlRunId)));
+      : db.update(crawlRuns).set({ status: "queued", error: message }).where(isOpen));
     throw error;
   } finally {
     await fetcher?.close();

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   check,
   foreignKey,
+  index,
   integer,
   type PgTableExtraConfigValue,
   pgEnum,
@@ -92,5 +93,9 @@ export const documentVersions = pgTable(
       .on(t.documentId)
       .where(sql`${t.status} = 'active'`),
     check("document_versions_number_positive", sql`${t.versionNumber} > 0`),
+    // La riconciliazione cerca le versioni ferme: solo quelle non ancora lavorate.
+    index("document_versions_pending_idx")
+      .on(t.status, t.createdAt)
+      .where(sql`${t.status} in ('fetched', 'processing')`),
   ],
 );

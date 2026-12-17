@@ -84,7 +84,7 @@ sub-agente di riscrittura → embedding della query → hybrid search + RRF → 
 
 ## Scenario C — Il ristorante aggiorna il sito
 
-1. Parte la **ri-scansione periodica** del sito (job ripetuto BullMQ, secondo `crawl_interval`), con un nuovo CrawlRun.
+1. Parte la **ri-scansione periodica** del sito: un job BullMQ ogni ora trova i siti il cui ultimo crawl è più vecchio di `crawl_interval_hours` (o fallito da più di 24 ore) e chiede un nuovo CrawlRun.
 2. Per ogni pagina si confronta l'**hash del testo pulito** con quello della versione attiva:
    - **uguale:** si aggiorna solo `last_seen_at`; nessuna versione, nessuna ingestion, nessun costo di embedding;
    - **diverso:** nasce la v2 e parte l'ingestion. Mentre lavora, `active_version_id` punta ancora alla v1, quindi **il retrieval vede solo i chunk della v1**;

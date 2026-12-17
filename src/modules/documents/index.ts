@@ -9,6 +9,7 @@ export {
   type VersionNotifier,
 } from "./application/ports";
 export { pruneOldVersions, VERSIONS_TO_KEEP } from "./application/prune-versions";
+export { renotifyStaleVersions, STALE_FETCHED_MS } from "./application/reconcile-versions";
 export {
   type DocumentsDeps,
   type RegisterVersionInput,

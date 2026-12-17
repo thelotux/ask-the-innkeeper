@@ -27,6 +27,14 @@ export type {
   RobotsPolicy,
 } from "./application/ports";
 export {
+  type ReconcileCrawlsDeps,
+  type ReconcileCrawlsResult,
+  reconcileCrawls,
+  STALE_QUEUED_MS,
+  STALE_RUNNING_MS,
+} from "./application/reconcile-crawls";
+export { RETRY_AFTER_FAILURE_HOURS, requestDueRecrawls } from "./application/recrawl";
+export {
   type RequestCrawlDeps,
   type RequestCrawlResult,
   requestCrawl,

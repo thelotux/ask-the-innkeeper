@@ -43,6 +43,13 @@
       "when": 1797503992005,
       "tag": "0005_source_site_key",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797508678956,
+      "tag": "0006_version_pending_index",
+      "breakpoints": true
     }
   ]
 }

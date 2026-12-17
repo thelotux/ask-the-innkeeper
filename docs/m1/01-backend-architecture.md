@@ -210,7 +210,13 @@ Salvare una pagina scaricata tocca tre sistemi (storage, Postgres, Redis), e sol
 1. **Prima il file nello storage.** Se un passo successivo fallisce resta un file orfano, che un job di pulizia elimina. Un file orfano è innocuo; un record che punta a un file mancante no.
 2. **Una sola transazione Postgres** scrive la pagina (se nuova) e la versione (`fetched`, chiave di storage, hash del contenuto). O si salva tutto, o niente.
 3. **Dopo il commit**, `documents` notifica l'evento `DocumentVersionFetched` e il job di ingestion viene accodato con `jobId = versionId` (BullMQ scarta i doppioni). Se l'accodamento fallisce si logga e si prosegue: ci pensa il passo 4.
-4. **Riconciliazione:** un job periodico (ogni 5 minuti) rimette in coda le versioni rimaste `fetched` o `processing` oltre una soglia. Lo stesso vale per i crawl: l'API crea il CrawlRun `queued` nella transazione del sito e accoda con `jobId = crawlRunId`; un CrawlRun rimasto `queued` viene riaccodato.
+4. **Riconciliazione (soglie decise in M2):** un job periodico ogni 5 minuti.
+   - Versioni `fetched` da più di 10 minuti: si rinotificano. Le `processing` bloccate le gestirà l'ingestion, che sa quanto dura.
+   - CrawlRun `queued` da più di 10 minuti: si riaccodano.
+   - CrawlRun `running` da più di **1 ora** (un crawl dura al massimo una ventina di minuti): il worker è morto e BullMQ ha rinunciato, quindi diventano `failed`. Senza questo il sito resterebbe bloccato per sempre, perché ammette un solo crawl aperto. Gli aggiornamenti di `runCrawl` valgono solo su un crawl ancora aperto, così un job ancora vivo non riapre un crawl chiuso come bloccato.
+   - Riaccodare è sicuro: se il job con lo stesso id è ancora in coda o in corso non succede nulla; se è già concluso (BullMQ tiene i job finiti per qualche giorno e ignorerebbe l'id) lo si rimuove e si accoda di nuovo.
+
+**Riscansione periodica (decisa in M2):** un job ogni ora chiede un crawl per i siti attivi il cui ultimo crawl è concluso da più di `crawl_interval_hours`, oppure è **fallito da più di 24 ore** (o dell'intervallo, se più corto): un sito in errore non si ripete a ogni giro, ma nemmeno aspetta una settimana. I due job periodici sono **job scheduler di BullMQ** nella coda `maintenance`: vivono in Redis, quindi anche con più worker ogni giro parte una volta sola.
 
 `documents` non conosce `ingestion` né BullMQ: definisce l'evento e un'interfaccia per notificarlo; è `apps/worker` a collegarla alla coda `ingestion`.
 
@@ -245,6 +251,6 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 
 ## 8. Punti aperti (da chiudere nelle milestone successive)
 
-- **M2:** soglie della riconciliazione (dopo quanto una versione `fetched` o `processing` è considerata bloccata).
+- **M2:** soglia delle versioni `processing` bloccate, da decidere con l'ingestion.
 - **M3:** pagine aggiornate **durante** una re-indicizzazione dopo un cambio di modello. Scriviamo su entrambi gli indici o le accodiamo per il nuovo indice?
 - **M4:** con l'indice HNSW e filtri molto selettivi, la ricerca vettoriale può restituire meno di k risultati.

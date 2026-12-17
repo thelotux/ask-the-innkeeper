@@ -9,13 +9,19 @@ import {
   type FileStorage,
   loadStorageEnv,
 } from "@platform/storage/file-storage";
-import { createQueues, ingestionNotifierOf } from "../queues";
+import {
+  crawlQueueOf,
+  createQueues,
+  ingestionNotifierOf,
+  upsertMaintenanceSchedules,
+} from "../queues";
 import { createCrawlWorker } from "./crawl-worker";
+import { createMaintenanceWorker } from "./maintenance-worker";
 
 /**
  * Processo worker: esegue i job dei moduli.
- * Oggi: crawl dei siti. L'ingestion e la riconciliazione arrivano nei passi successivi;
- * nel frattempo i job di ingestion restano in coda.
+ * Oggi: crawl dei siti, riscansione periodica e riconciliazione. L'ingestion arriva nel passo
+ * successivo; nel frattempo i job di ingestion restano in coda.
  */
 const env = loadEnv();
 const logger = createLogger({ name: "worker", level: env.LOG_LEVEL });
@@ -45,6 +51,7 @@ try {
 }
 
 const queues = createQueues(redis);
+const versionNotifier = ingestionNotifierOf(queues);
 const crawlWorker = createCrawlWorker({
   connection: blockingRedis,
   logger,
@@ -52,9 +59,18 @@ const crawlWorker = createCrawlWorker({
   documents: {
     db: database.db,
     storage,
-    notifier: ingestionNotifierOf(queues),
+    notifier: versionNotifier,
     onWarning: (message, error) => logger.warn({ err: error }, message),
   },
+});
+
+await upsertMaintenanceSchedules(queues);
+const maintenanceWorker = createMaintenanceWorker({
+  connection: blockingRedis,
+  logger,
+  db: database.db,
+  crawlQueue: crawlQueueOf(queues),
+  versionNotifier,
 });
 
 // Le chiusure avvengono in ordine inverso: prima il Worker (aspetta i crawl in corso),
@@ -69,6 +85,7 @@ registerShutdown(logger, [
   },
   () => queues.close(),
   () => crawlWorker.close(),
+  () => maintenanceWorker.close(),
 ]);
 
-logger.info({ queues: ["crawl"] }, "worker avviato");
+logger.info({ queues: ["crawl", "maintenance"] }, "worker avviato");
