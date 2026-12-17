@@ -136,6 +136,13 @@ modules/<nome>/
 - **API pubblica chiave:**
   - `registerVersion(...)`: salva una nuova versione di una pagina e, **dopo il commit**, notifica l'evento `DocumentVersionFetched`;
   - `activateVersion(versionId)`: l'unico modo per rendere interrogabile una versione. Rifiuta versioni che non sono `ready`. Se attiva la v2, la v1 diventa `superseded` nella stessa transazione.
+- **Regole delle versioni (decise in M2):**
+  - **Confronto con l'ultima versione non fallita.** Se l'ultima è `failed` e il contenuto è identico, nasce comunque una versione nuova: l'ingestion si ritenta da sola al crawl successivo. Una pagina che fallisce sempre per un motivo stabile (es. PDF corrotto) produce una versione fallita a ogni crawl: con un crawl a settimana è un costo piccolo e visibile.
+  - **Si tengono le ultime 10 versioni per pagina.** Un job di pulizia cancella righe e file delle più vecchie, ma solo se concluse (`superseded`, `failed`): mai quella attiva né una in elaborazione. Prima le righe, poi i file, così al massimo restano file orfani.
+  - **File nello storage:** bucket privato `pages`, chiave `<sourceId>/<versionId>.<html|pdf>`. L'HTML si salva dopo l'esecuzione del JavaScript, in UTF-8.
+  - **Due registrazioni della stessa pagina in parallelo** sono serializzate dal lock sulla riga della pagina e dal ricontrollo dell'impronta nella transazione: nasce una sola versione.
+  - **Pagine sparite:** `deleted_at` valorizzato, contenuti conservati; la pagina torna visibile se ricompare. Un crawl che non trova nessuna pagina non nasconde nulla, perché è quasi sempre un errore.
+  - **Lo storage** è usato solo dal worker: la chiave segreta di Supabase non arriva all'API.
 
 ### `ingestion`
 - **Responsabilità:** la pipeline asincrona parse → clean → chunk → embed → index:

@@ -25,6 +25,7 @@
     "supabase"
   ],
   "dependencies": {
+    "@supabase/storage-js": "^2.120.1",
     "bullmq": "^6.7.15",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",

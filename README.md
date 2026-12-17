@@ -38,6 +38,8 @@ bun run infra:up        # Supabase locale (Postgres, pooler, Storage, Studio) + 
 bun run db:migrate      # applica le migrazioni in drizzle/
 ```
 
+Nel file `.env` va inserita la chiave segreta locale di Supabase (`SUPABASE_SECRET_KEY`), che serve al worker per lo storage dei file: si legge con `bunx supabase status -o env` (voce `SECRET_KEY`).
+
 Avvio dei due processi, ciascuno nel suo terminale:
 
 ```bash
