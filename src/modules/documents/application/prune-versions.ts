@@ -1,12 +1,14 @@
 import type { Db } from "@platform/db/client";
 import { sql } from "drizzle-orm";
 import type { DocumentsDeps } from "./register-version";
+import { cleanTextKeyOf } from "./version-files";
 
 /** Quante versioni tenere per pagina: abbastanza per tornare indietro o capire cosa è cambiato. */
 export const VERSIONS_TO_KEEP = 10;
 
 /**
- * Cancella le versioni oltre le ultime `keep` di ogni pagina, con i loro file.
+ * Cancella le versioni oltre le ultime `keep` di ogni pagina, con i loro file (originale e
+ * testo pulito).
  * Tocca solo versioni concluse (`superseded`, `failed`): mai quella attiva né una in elaborazione.
  * Prima le righe, poi i file: se la cancellazione dei file fallisce restano solo file orfani,
  * mai righe che puntano a file inesistenti. Restituisce il numero di versioni cancellate.
@@ -18,7 +20,7 @@ export async function pruneOldVersions(
   const deleted = await deleteOldRows(deps.db, keep);
   if (deleted.length > 0) {
     await deps.storage
-      .remove(deleted)
+      .remove(deleted.flatMap((key) => [key, cleanTextKeyOf(key)]))
       .catch((error) => deps.onWarning?.("file di versioni cancellate non rimossi", error));
   }
   return deleted.length;

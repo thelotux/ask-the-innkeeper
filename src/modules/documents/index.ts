@@ -9,13 +9,22 @@ export {
   type VersionNotifier,
 } from "./application/ports";
 export { pruneOldVersions, VERSIONS_TO_KEEP } from "./application/prune-versions";
-export { renotifyStaleVersions, STALE_FETCHED_MS } from "./application/reconcile-versions";
+export {
+  renotifyStaleVersions,
+  STALE_FETCHED_MS,
+  STALE_PROCESSING_MS,
+} from "./application/reconcile-versions";
 export {
   type DocumentsDeps,
   type RegisterVersionInput,
   type RegisterVersionResult,
   registerVersion,
 } from "./application/register-version";
+export {
+  cleanTextKeyOf,
+  getVersionToProcess,
+  type VersionToProcess,
+} from "./application/version-files";
 export {
   activateVersion,
   markFailed,

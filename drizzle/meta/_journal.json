@@ -50,6 +50,20 @@
       "when": 1797508678956,
       "tag": "0006_version_pending_index",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797547534151,
+      "tag": "0007_enable_pgvector",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797547541641,
+      "tag": "0008_chunks_and_embeddings",
+      "breakpoints": true
     }
   ]
 }

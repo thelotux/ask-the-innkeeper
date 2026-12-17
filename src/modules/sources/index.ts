@@ -42,6 +42,7 @@ export {
   SourceNotFoundError,
 } from "./application/request-crawl";
 export { type RunCrawlDeps, type RunCrawlResult, runCrawl } from "./application/run-crawl";
+export { getSourceProfile, type SourceProfile } from "./application/source-profile";
 export {
   type CrawlRules,
   createCrawlRules,

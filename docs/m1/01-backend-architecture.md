@@ -155,9 +155,22 @@ modules/<nome>/
 ### `ingestion`
 - **Responsabilità:** la pipeline asincrona parse → clean → chunk → embed → index:
   - **parse e pulizia:** estrae il testo da HTML e PDF e toglie il rumore (navigazione, footer ripetuti, banner dei cookie, widget di prenotazione), mantenendo titoli e sezioni;
-  - **chunking** configurabile, rispettando le sezioni della pagina;
-  - **contesto nel chunk:** prima dell'embedding a ogni chunk si antepone un'intestazione con il nome del ristorante, il titolo della pagina e la sezione. Senza, un chunk come "Tagliatelle al ragù 14 €" non dice di quale ristorante parla;
-  - embedding e indicizzazione, retry, job falliti;
+  - **pulizia (decisa in M2):** il risultato è un **Markdown** che conserva titoli, elenchi e tabelle (servono in M3 per dividere i chunk per sezione), salvato nello storage accanto al file originale (`<sourceId>/<versionId>.md`); poi la versione diventa `ready`. Regola semplice, una pagina alla volta:
+    - navigazione, header della pagina, banner dei cookie, widget di prenotazione, form, immagini e media si tolgono sempre;
+    - **il footer della pagina resta solo nella homepage** (la pagina alla radice del sito): spesso contiene telefono, indirizzo o orari, e così restano una volta sola invece di ripetersi su ogni pagina. Limite: un sito che parte da un sottopercorso (`/it/`) non ha homepage per questa regola;
+    - header e footer dentro `main`, `article` o `section` sono contenuto e restano (es. il titolo di una sezione del menu);
+    - i link diventano testo semplice, quelli interni alla pagina ("torna su") si tolgono;
+    - i PDF si leggono con unpdf; senza OCR un PDF di sole immagini non dà testo.
+    - Una pagina senza testo dopo la pulizia fallisce subito (ritentare non cambierebbe nulla); un errore temporaneo si ritenta 5 volte, poi la versione è `failed`.
+  - **chunking (deciso in M3):** un chunk per sezione del Markdown.
+    - Una sezione inizia a un titolo di livello 1–3; sul menu sono le portate. Il percorso dei titoli ("Il menù › Antipasti") è il titolo del chunk.
+    - I titoli più piccoli (un piatto) restano attaccati ai paragrafi che li seguono: un piatto non si separa dal suo prezzo.
+    - Una sezione oltre **~400 token** si divide tra un blocco e l'altro, senza sovrapposizione; ogni pezzo tiene lo stesso titolo. Una sezione sotto ~30 token si unisce alla successiva.
+    - I token si stimano dai caratteri (~4 per token): per decidere dove tagliare basta una stima.
+  - **contesto nel chunk:** prima dell'embedding a ogni chunk si antepone un'intestazione con il nome del ristorante, il titolo della pagina e la sezione (senza ripetere il titolo della pagina quando la sezione comincia con lo stesso). Senza, un chunk come "Tagliatelle al ragù 14 €" non dice di quale ristorante parla. L'intestazione entra anche nella ricerca testuale (FTS in italiano, colonna generata);
+  - **embedding (deciso in M3):** `openai/text-embedding-3-small` via **OpenRouter**, 1536 dimensioni, a gruppi di 64 testi. Le chiamate chiedono solo fornitori che non conservano i dati (`data_collection: "deny"`) e nessun ripiego su altri fornitori, perché vettori di fornitori diversi potrebbero non essere confrontabili. Il modello non distingue domanda e documento;
+  - **ordine del job:** testo pulito → chunk → embedding (fuori da ogni transazione, è la parte lenta) → in una transazione breve si sostituiscono chunk e vettori della versione → `ready` → `activateVersion`. Se gli embedding falliscono non resta nulla di scritto e il job si ritenta;
+  - **indice attivo:** al primo job si crea l'indice del modello configurato, già `active`. Se l'indice attivo è di un altro modello il job fallisce: cambiare modello è una re-indicizzazione, non si mescolano vettori;
   - gestione degli **indici di embedding** (generazioni) e della re-indicizzazione.
 - **Possiede:** chunks, chunk_embeddings, embedding_indexes.
 - **Usa:** `documents` (legge la versione, aggiorna lo stato, chiama `activateVersion`), `platform/ai` e `platform/storage`.
@@ -211,7 +224,7 @@ Salvare una pagina scaricata tocca tre sistemi (storage, Postgres, Redis), e sol
 2. **Una sola transazione Postgres** scrive la pagina (se nuova) e la versione (`fetched`, chiave di storage, hash del contenuto). O si salva tutto, o niente.
 3. **Dopo il commit**, `documents` notifica l'evento `DocumentVersionFetched` e il job di ingestion viene accodato con `jobId = versionId` (BullMQ scarta i doppioni). Se l'accodamento fallisce si logga e si prosegue: ci pensa il passo 4.
 4. **Riconciliazione (soglie decise in M2):** un job periodico ogni 5 minuti.
-   - Versioni `fetched` da più di 10 minuti: si rinotificano. Le `processing` bloccate le gestirà l'ingestion, che sa quanto dura.
+   - Versioni `fetched` da più di 10 minuti, o `processing` create da più di 30 minuti (l'ingestion dura secondi, minuti con gli embedding): si rinotificano. `startProcessing` accetta di ripartire da `processing`.
    - CrawlRun `queued` da più di 10 minuti: si riaccodano.
    - CrawlRun `running` da più di **1 ora** (un crawl dura al massimo una ventina di minuti): il worker è morto e BullMQ ha rinunciato, quindi diventano `failed`. Senza questo il sito resterebbe bloccato per sempre, perché ammette un solo crawl aperto. Gli aggiornamenti di `runCrawl` valgono solo su un crawl ancora aperto, così un job ancora vivo non riapre un crawl chiuso come bloccato.
    - Riaccodare è sicuro: se il job con lo stesso id è ancora in coda o in corso non succede nulla; se è già concluso (BullMQ tiene i job finiti per qualche giorno e ignorerebbe l'id) lo si rimuove e si accoda di nuovo.
@@ -239,6 +252,8 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 | Filtri del retrieval | dentro la query SQL | Il post-filtering riduce la recall |
 | Versione attiva | posseduta da `documents`, attivata via `activateVersion` | Un solo proprietario applica le regole del ciclo di vita |
 | Contesto nei chunk | intestazione con ristorante, pagina e sezione prima dell'embedding | Un chunk isolato non dice a quale ristorante si riferisce |
+| Chunk | uno per sezione, diviso oltre ~400 token, nessuna sovrapposizione | Una domanda come "che antipasti avete?" trova la portata intera in un chunk |
+| Modello di embedding | `openai/text-embedding-3-small` via OpenRouter, 1536 dimensioni | Scelta dell'utente: economico, multilingue, sotto il limite di 2000 dimensioni dell'indice HNSW |
 | Chat e conversazioni | un modulo, due sottocartelle | Nessun altro consumatore oggi (YAGNI); il taglio resta facile |
 | Nuova versione → ingestion | file nello storage, transazione con la versione, accodamento dopo il commit; riconciliazione periodica degli stati bloccati | Meno pezzi dell'outbox e copre più guasti; recupero in minuti, accettabile per una guida aggiornata settimanalmente |
 | Cambio modello di embedding | nuovo indice in staging, switch atomico del puntatore all'indice attivo | Niente downtime, niente stati misti, rollback immediato |
@@ -251,6 +266,5 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 
 ## 8. Punti aperti (da chiudere nelle milestone successive)
 
-- **M2:** soglia delle versioni `processing` bloccate, da decidere con l'ingestion.
 - **M3:** pagine aggiornate **durante** una re-indicizzazione dopo un cambio di modello. Scriviamo su entrambi gli indici o le accodiamo per il nuovo indice?
 - **M4:** con l'indice HNSW e filtri molto selettivi, la ricerca vettoriale può restituire meno di k risultati.

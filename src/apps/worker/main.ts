@@ -1,3 +1,4 @@
+import { createOpenRouterEmbeddings, loadAiEnv } from "@platform/ai/embeddings";
 import { loadEnv } from "@platform/config/env";
 import { createDatabase } from "@platform/db/client";
 import { createLogger } from "@platform/observability/logger";
@@ -16,14 +17,22 @@ import {
   upsertMaintenanceSchedules,
 } from "../queues";
 import { createCrawlWorker } from "./crawl-worker";
+import { createIngestionWorker } from "./ingestion-worker";
 import { createMaintenanceWorker } from "./maintenance-worker";
 
 /**
  * Processo worker: esegue i job dei moduli.
- * Oggi: crawl dei siti, riscansione periodica e riconciliazione. L'ingestion arriva nel passo
- * successivo; nel frattempo i job di ingestion restano in coda.
+ * Oggi: crawl dei siti, ingestion delle pagine (pulizia, chunk, embedding, attivazione),
+ * riscansione periodica e riconciliazione.
  */
 const env = loadEnv();
+const aiEnv = loadAiEnv();
+const embedder = createOpenRouterEmbeddings({
+  apiKey: aiEnv.OPENROUTER_API_KEY,
+  baseUrl: aiEnv.OPENROUTER_BASE_URL,
+  model: aiEnv.EMBEDDING_MODEL,
+  dimension: aiEnv.EMBEDDING_DIMENSION,
+});
 const logger = createLogger({ name: "worker", level: env.LOG_LEVEL });
 
 const database = createDatabase({
@@ -64,6 +73,14 @@ const crawlWorker = createCrawlWorker({
   },
 });
 
+const ingestionWorker = createIngestionWorker({
+  connection: blockingRedis,
+  logger,
+  db: database.db,
+  storage,
+  embedder,
+});
+
 await upsertMaintenanceSchedules(queues);
 const maintenanceWorker = createMaintenanceWorker({
   connection: blockingRedis,
@@ -85,7 +102,8 @@ registerShutdown(logger, [
   },
   () => queues.close(),
   () => crawlWorker.close(),
+  () => ingestionWorker.close(),
   () => maintenanceWorker.close(),
 ]);
 
-logger.info({ queues: ["crawl", "maintenance"] }, "worker avviato");
+logger.info({ queues: ["crawl", "ingestion", "maintenance"] }, "worker avviato");

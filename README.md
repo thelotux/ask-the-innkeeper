@@ -10,15 +10,15 @@ Monolite modulare con due processi (API server + worker).
 
 ## Milestone
 
-| Milestone | Obiettivo             | Stato                          |
-| --------- | --------------------- | ------------------------------ |
-| M1        | System Design         | Completata                     |
-| M2        | Document Ingestion    | In corso: scheletro completato |
-| M3        | Chunking & Embeddings | —                              |
-| M4        | Retrieval             | —                              |
-| M5        | Chat API              | —                              |
-| M6        | Knowledge Management  | —                              |
-| M7        | Production Readiness  | —                              |
+| Milestone | Obiettivo             | Stato                                          |
+| --------- | --------------------- | ---------------------------------------------- |
+| M1        | System Design         | Completata                                     |
+| M2        | Document Ingestion    | Completata                                     |
+| M3        | Chunking & Embeddings | In corso: chunk, embedding e attivazione fatti |
+| M4        | Retrieval             | —                                              |
+| M5        | Chat API              | —                                              |
+| M6        | Knowledge Management  | —                                              |
+| M7        | Production Readiness  | —                                              |
 
 ## Documenti di design
 
@@ -56,7 +56,7 @@ Per chiedere il crawl di un sito da riga di comando (lo aggiunge se non c'è, al
 bun run request-crawl https://www.ristorante.it "Nome del ristorante"
 ```
 
-Il worker scarica le pagine e le salva come versioni; i job di ingestion restano in coda finché l'ingestion non esiste. Per vedere solo cosa prenderebbe il crawler, senza database né code: `bun run crawl <url>`.
+Il worker scarica le pagine, le salva come versioni e le pulisce in Markdown (file `.md` accanto all'originale nel bucket `pages`); poi divide il Markdown in chunk per sezione, calcola gli embedding con OpenRouter (`openai/text-embedding-3-small`) e attiva la versione. Serve `OPENROUTER_API_KEY` nel `.env` (vedi `.env.example`): senza, il worker non parte. Per vedere solo cosa prenderebbe il crawler, senza database né code: `bun run crawl <url>`.
 
 Controlli (gli stessi da far girare in CI):
 

@@ -30,7 +30,10 @@ export async function startProcessing(db: Db, versionId: string): Promise<boolea
   return updated.length > 0;
 }
 
-/** Chunk ed embedding pronti: la versione può essere attivata. */
+/**
+ * L'ingestion ha finito: la versione può essere attivata. In M2 vuol dire testo pulito salvato;
+ * da M3 anche chunk ed embedding pronti.
+ */
 export async function markReady(db: Db, versionId: string): Promise<void> {
   const updated = await db
     .update(documentVersions)

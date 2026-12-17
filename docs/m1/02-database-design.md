@@ -105,5 +105,5 @@ erDiagram
 
 - **M2:** normalizzazione degli URL (slash finali, parametri, `www`) per non avere la stessa pagina due volte.
 - **M2:** contenuto da usare per l'hash: l'HTML grezzo cambia a ogni visita (token, date, script), meglio l'hash del testo pulito.
-- **M3:** pgvector ha colonne a dimensione fissa. Se due indici di embedding hanno dimensioni diverse, servono tabelle (o colonne) separate per indice.
+- **M3 (deciso):** `chunk_embeddings.embedding` è `vector(1536)`, con indice HNSW sulla distanza coseno. pgvector ha colonne a dimensione fissa: un modello futuro con un'altra dimensione avrà una tabella sua, creata con la re-indicizzazione.
 - **M6:** meccanismo di autenticazione e relative tabelle in `identity`.
