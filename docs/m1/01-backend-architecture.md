@@ -120,6 +120,14 @@ modules/<nome>/
   - ri-scansione periodica (job ripetuti BullMQ).
 - **Possiede:** sources (i siti), crawl_runs (le singole scansioni).
 - **Usa:** `documents`, per registrare pagine e nuove versioni.
+- **Regole di crawling (decise in M2):**
+  - **Playwright per tutte le pagine**, senza tentare prima una richiesta HTTP semplice: un sito ha 5–20 pagine, la velocità non vale una regola fragile per capire quando serve il browser. Immagini, video e font sono bloccati per caricare più in fretta. I PDF si scaricano con le API di rete del browser (Chromium headless non li apre come pagine).
+  - **Limiti:** massimo 50 pagine e profondità 3 per sito; al massimo 100 richieste, così un sito pieno di link rotti non impegna il worker all'infinito.
+  - **Solo informazioni del ristorante:** esclusioni di default sul percorso (blog, news, archivi dei CMS, date negli URL, aree tecniche) e sitemap degli articoli saltate. Ogni sito ha `exclude_patterns` e `include_patterns` modificabili dall'admin; le inclusioni vincono, per riattivare per esempio una sezione news che contiene gli orari.
+  - **Buone maniere:** robots.txt secondo RFC 9309 (assente = tutto permesso; irraggiungibile o errore 5xx = niente crawl), una richiesta alla volta per sito con almeno 1 s di pausa (di più se robots.txt lo chiede, fino a 10 s), user-agent `RagCapstoneBot`.
+  - **Stesso sito:** `www.x.it` e `x.it` coincidono; i sottodomini (es. `prenota.x.it`) no.
+  - **Impronta del contenuto:** hash del testo visibile per l'HTML, dei byte per i PDF. Le pagine si salvano in UTF-8 qualunque fosse la codifica originale.
+  - **Pagine sparite:** solo dopo un crawl completo e non troncato dal limite di pagine, altrimenti una pagina non visitata sembrerebbe rimossa.
 
 ### `documents`
 - **Responsabilità:** le **pagine** scaricate (un documento = un URL di un sito), il file originale nello storage (HTML o PDF), il **ciclo di vita delle versioni** e l'eliminazione.
@@ -222,6 +230,5 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 ## 8. Punti aperti (da chiudere nelle milestone successive)
 
 - **M2:** soglie della riconciliazione (dopo quanto una versione `fetched` o `processing` è considerata bloccata).
-- **M2:** regole di crawling: profondità massima, numero massimo di pagine per sito, frequenza delle ri-scansioni, quali file collegati seguire.
 - **M3:** pagine aggiornate **durante** una re-indicizzazione dopo un cambio di modello. Scriviamo su entrambi gli indici o le accodiamo per il nuovo indice?
 - **M4:** con l'indice HNSW e filtri molto selettivi, la ricerca vettoriale può restituire meno di k risultati.

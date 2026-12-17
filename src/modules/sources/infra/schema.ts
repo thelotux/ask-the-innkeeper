@@ -19,6 +19,13 @@ export const sources = pgTable(
     rootUrl: text().notNull().unique("sources_root_url_unique"),
     status: sourceStatus().notNull().default("active"),
     crawlIntervalHours: integer().notNull().default(168),
+    /**
+     * Regole per sito, espressioni regolari sul percorso dell'URL (es. `^/eventi/`).
+     * `excludePatterns` si somma alle esclusioni di default (blog, archivi, …);
+     * `includePatterns` vince su qualsiasi esclusione, per riattivare una sezione utile.
+     */
+    excludePatterns: text().array().notNull().default(sql`'{}'::text[]`),
+    includePatterns: text().array().notNull().default(sql`'{}'::text[]`),
     lastCrawledAt: timestamp({ withTimezone: true }),
     createdBy: uuid().references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

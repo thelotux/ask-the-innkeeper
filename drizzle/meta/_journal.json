@@ -22,6 +22,13 @@
       "when": 1797464813662,
       "tag": "0002_drop_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797465342370,
+      "tag": "0003_source_crawl_patterns",
+      "breakpoints": true
     }
   ]
 }

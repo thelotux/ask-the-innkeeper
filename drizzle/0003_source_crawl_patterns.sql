@@ -1,0 +1,2 @@
+ALTER TABLE "sources" ADD COLUMN "exclude_patterns" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "sources" ADD COLUMN "include_patterns" text[] DEFAULT '{}'::text[] NOT NULL;
