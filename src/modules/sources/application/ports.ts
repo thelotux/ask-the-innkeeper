@@ -42,3 +42,9 @@ export interface RobotsPolicy {
   /** Valorizzato se robots.txt non era leggibile e quindi tutto è vietato. */
   unavailableReason: string | null;
 }
+
+/** Coda dei crawl. `apps` la collega a BullMQ; il job usa `crawlRunId` come id, quindi
+ * accodare due volte lo stesso crawl non lo esegue due volte. */
+export interface CrawlQueue {
+  enqueueCrawl(job: { crawlRunId: string }): Promise<void>;
+}

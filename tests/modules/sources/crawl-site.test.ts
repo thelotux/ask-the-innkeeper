@@ -194,7 +194,9 @@ describe("crawlSite", () => {
       "https://x.it/menu.pdf": { kind: "pdf" },
     });
     const { report, pages } = await crawl(environment(site));
-    expect(report.failures).toEqual([{ url: "https://x.it/rotta", reason: "HTTP 404" }]);
+    expect(report.failures).toEqual([
+      { url: "https://x.it/rotta", reason: "HTTP 404", status: 404 },
+    ]);
     expect(pages.map((p) => p.kind)).toEqual(["html", "pdf"]);
   });
 

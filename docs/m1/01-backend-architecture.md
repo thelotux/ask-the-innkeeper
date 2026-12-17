@@ -127,7 +127,13 @@ modules/<nome>/
   - **Buone maniere:** robots.txt secondo RFC 9309 (assente = tutto permesso; irraggiungibile o errore 5xx = niente crawl), una richiesta alla volta per sito con almeno 1 s di pausa (di più se robots.txt lo chiede, fino a 10 s), user-agent `RagCapstoneBot`.
   - **Stesso sito:** `www.x.it` e `x.it` coincidono; i sottodomini (es. `prenota.x.it`) no.
   - **Impronta del contenuto:** hash del testo visibile per l'HTML, dei byte per i PDF. Le pagine si salvano in UTF-8 qualunque fosse la codifica originale.
-  - **Pagine sparite:** solo dopo un crawl completo e non troncato dal limite di pagine, altrimenti una pagina non visitata sembrerebbe rimossa.
+  - **Pagine sparite:** solo dopo un crawl completo, non troncato dal limite di pagine e che ha trovato almeno una pagina, altrimenti una pagina non visitata sembrerebbe rimossa. Solo 404 e 410 dicono che una pagina non c'è più: una pagina non scaricata per timeout o errore 5xx resta.
+- **Job di crawl (deciso in M2):**
+  - `requestCrawl` crea il CrawlRun `queued` e accoda il job con `jobId = crawlRunId`. **Un solo crawl in coda o in corso per sito** (indice unico parziale): una seconda richiesta restituisce quello esistente.
+  - `runCrawl` è idempotente: un CrawlRun già `completed` o `failed` non si riesegue.
+  - **Errori:** 3 tentativi con attesa crescente (da 1 minuto). Tra un tentativo e l'altro il CrawlRun torna `queued`; all'ultimo diventa `failed` con il messaggio. robots.txt illeggibile fa fallire il crawl senza ritentare: ci riprova la riscansione successiva.
+  - **Un Chromium nuovo per ogni crawl**, 2 crawl in parallelo per worker. I gestori dei segnali di Playwright sono disattivati, altrimenti chiuderebbero il processo prima della chiusura ordinata: così il worker, quando riceve SIGTERM, aspetta che il crawl in corso finisca.
+  - Le code BullMQ e i loro job sono definiti in `apps/queues.ts`, il punto in cui i moduli vengono collegati: `sources` e `documents` conoscono solo le loro interfacce (`CrawlQueue`, `VersionNotifier`).
 
 ### `documents`
 - **Responsabilità:** le **pagine** scaricate (un documento = un URL di un sito), il file originale nello storage (HTML o PDF), il **ciclo di vita delle versioni** e l'eliminazione.

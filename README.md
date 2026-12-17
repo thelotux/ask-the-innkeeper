@@ -50,6 +50,14 @@ bun run dev:api
 bun run dev:worker
 ```
 
+Per provare il crawl di un sito (finché non c'è l'API): con il worker avviato,
+
+```bash
+bun run request-crawl https://www.ristorante.it "Nome del ristorante"
+```
+
+Il worker scarica le pagine e le salva come versioni; i job di ingestion restano in coda finché l'ingestion non esiste. Per vedere solo cosa prenderebbe il crawler, senza database né code: `bun run crawl <url>`.
+
 Controlli (gli stessi da far girare in CI):
 
 ```bash

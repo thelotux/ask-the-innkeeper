@@ -11,7 +11,21 @@ export {
   crawlSite,
   DEFAULT_CRAWL_LIMITS,
 } from "./application/crawl-site";
-export type { FetchedPage, PageFetcher, RobotsPolicy } from "./application/ports";
+export type {
+  CrawlQueue,
+  FetchedPage,
+  HttpGetText,
+  PageFetcher,
+  RobotsPolicy,
+} from "./application/ports";
+export {
+  type RequestCrawlDeps,
+  type RequestCrawlResult,
+  requestCrawl,
+  SourceNotActiveError,
+  SourceNotFoundError,
+} from "./application/request-crawl";
+export { type RunCrawlDeps, type RunCrawlResult, runCrawl } from "./application/run-crawl";
 export {
   type CrawlRules,
   createCrawlRules,

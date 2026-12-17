@@ -19,7 +19,8 @@
     "boundaries": "depcruise src --config .dependency-cruiser.cjs",
     "test": "bun test",
     "check": "bun run typecheck && bun run lint && bun run boundaries && bun run test",
-    "crawl": "bun scripts/crawl.ts"
+    "crawl": "bun scripts/crawl.ts",
+    "request-crawl": "bun scripts/request-crawl.ts"
   },
   "trustedDependencies": [
     "supabase"

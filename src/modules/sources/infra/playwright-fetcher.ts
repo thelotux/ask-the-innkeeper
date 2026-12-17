@@ -28,7 +28,14 @@ export async function createPlaywrightFetcher(
   const settleTimeoutMs = options.settleTimeoutMs ?? 5_000;
   const maxBytes = options.maxBytes ?? 20_000_000;
 
-  const browser = await chromium.launch();
+  // Playwright installa di default i suoi gestori di SIGINT/SIGTERM/SIGHUP, che chiudono il
+  // processo prima della nostra chiusura ordinata (e il worker non aspetta il crawl in corso).
+  // La chiusura la gestisce il processo; il browser si chiude con close().
+  const browser = await chromium.launch({
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
+  });
   const context: BrowserContext = await browser.newContext({ userAgent: options.userAgent });
   await context.route("**/*", (route) =>
     BLOCKED_RESOURCES.has(route.request().resourceType()) ? route.abort() : route.continue(),

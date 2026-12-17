@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "crawl_runs_one_open_per_source" ON "crawl_runs" USING btree ("source_id") WHERE "crawl_runs"."status" in ('queued', 'running');

@@ -29,6 +29,13 @@
       "when": 1797465342370,
       "tag": "0003_source_crawl_patterns",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797466704996,
+      "tag": "0004_one_open_crawl_per_source",
+      "breakpoints": true
     }
   ]
 }

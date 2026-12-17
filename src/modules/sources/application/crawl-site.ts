@@ -37,6 +37,8 @@ export interface CrawledPage {
 export interface CrawlFailure {
   url: string;
   reason: string;
+  /** Codice HTTP, se il server ha risposto con un errore; assente per errori di rete o timeout. */
+  status?: number;
 }
 
 export interface CrawlReport {
@@ -193,7 +195,11 @@ export async function crawlSite(input: CrawlSiteInput): Promise<CrawlReport> {
     if (delivered.has(finalUrl)) continue;
 
     if (fetched.status >= 400) {
-      report.failures.push({ url: item.url, reason: `HTTP ${fetched.status}` });
+      report.failures.push({
+        url: item.url,
+        reason: `HTTP ${fetched.status}`,
+        status: fetched.status,
+      });
       continue;
     }
     if (fetched.kind === "other") {

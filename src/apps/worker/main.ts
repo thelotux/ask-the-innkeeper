@@ -4,10 +4,18 @@ import { createLogger } from "@platform/observability/logger";
 import { registerShutdown } from "@platform/process/shutdown";
 import { withTimeout } from "@platform/process/with-timeout";
 import { createRedis, pingRedis } from "@platform/queue/redis";
+import {
+  createSupabaseFileStorage,
+  type FileStorage,
+  loadStorageEnv,
+} from "@platform/storage/file-storage";
+import { createQueues, ingestionNotifierOf } from "../queues";
+import { createCrawlWorker } from "./crawl-worker";
 
 /**
- * Processo worker: registra i job handler dei moduli su BullMQ.
- * I job (crawl, ingestion, riconciliazione) si aggiungono nei passi successivi di M2.
+ * Processo worker: esegue i job dei moduli.
+ * Oggi: crawl dei siti. L'ingestion e la riconciliazione arrivano nei passi successivi;
+ * nel frattempo i job di ingestion restano in coda.
  */
 const env = loadEnv();
 const logger = createLogger({ name: "worker", level: env.LOG_LEVEL });
@@ -16,25 +24,51 @@ const database = createDatabase({
   url: env.DATABASE_URL,
   maxConnections: env.DATABASE_POOL_MAX,
 });
+// Due connessioni Redis: una per i comandi brevi (accodamento, ping), una per i Worker BullMQ,
+// che usano comandi bloccanti e non devono avere il timeout del socket.
 const redis = createRedis(env.REDIS_URL, logger);
+const blockingRedis = createRedis(env.REDIS_URL, logger, "blocking");
 
-// Il worker non serve a nulla senza database e Redis: se non sono raggiungibili entro 10 s
-// si ferma con codice 1, e l'orchestratore dei container lo riavvia.
+// Il worker non serve a nulla senza database, Redis e storage: se non sono raggiungibili
+// entro 10 s si ferma con codice 1, e l'orchestratore dei container lo riavvia.
+let storage: FileStorage;
 try {
   await withTimeout(() => database.ping(), 10_000, "database");
   await withTimeout(() => pingRedis(redis), 10_000, "redis");
+  storage = await withTimeout(() => createSupabaseFileStorage(loadStorageEnv()), 10_000, "storage");
 } catch (error) {
   logger.fatal({ err: error }, "dipendenze non raggiungibili all'avvio");
   redis.disconnect();
+  blockingRedis.disconnect();
   await database.close();
   process.exit(1);
 }
 
+const queues = createQueues(redis);
+const crawlWorker = createCrawlWorker({
+  connection: blockingRedis,
+  logger,
+  db: database.db,
+  documents: {
+    db: database.db,
+    storage,
+    notifier: ingestionNotifierOf(queues),
+    onWarning: (message, error) => logger.warn({ err: error }, message),
+  },
+});
+
+// Le chiusure avvengono in ordine inverso: prima il Worker (aspetta i crawl in corso),
+// poi le code, Redis e infine il database.
 registerShutdown(logger, [
   () => database.close(),
   async () => {
     await redis.quit();
   },
+  async () => {
+    await blockingRedis.quit();
+  },
+  () => queues.close(),
+  () => crawlWorker.close(),
 ]);
 
-logger.info("worker avviato; nessun job registrato per ora");
+logger.info({ queues: ["crawl"] }, "worker avviato");

@@ -1,5 +1,15 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  check,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { users } from "../../identity/infra/schema";
 
 export const sourceStatus = pgEnum("source_status", ["active", "paused", "removed"]);
@@ -51,5 +61,12 @@ export const crawlRuns = pgTable(
     error: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("crawl_runs_source_id_idx").on(t.sourceId, t.createdAt)],
+  (t) => [
+    index("crawl_runs_source_id_idx").on(t.sourceId, t.createdAt),
+    // Al massimo un crawl in coda o in corso per sito: due crawl in parallelo sullo stesso
+    // sito raddoppierebbero le richieste e si contenderebbero le stesse pagine.
+    uniqueIndex("crawl_runs_one_open_per_source")
+      .on(t.sourceId)
+      .where(sql`${t.status} in ('queued', 'running')`),
+  ],
 );
