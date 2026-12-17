@@ -3,7 +3,7 @@ import { createDatabase } from "@platform/db/client";
 import { createLogger } from "@platform/observability/logger";
 import { registerShutdown } from "@platform/process/shutdown";
 import { createRedis, pingRedis } from "@platform/queue/redis";
-import { createQueues } from "../queues";
+import { crawlQueueOf, createQueues } from "../queues";
 import { buildApi } from "./app";
 
 const env = loadEnv();
@@ -14,8 +14,8 @@ const database = createDatabase({
   maxConnections: env.DATABASE_POOL_MAX,
 });
 const redis = createRedis(env.REDIS_URL, logger);
-// Le code servono all'API solo per la dashboard; più avanti anche per accodare i crawl.
-const queues = env.BULL_BOARD_ENABLED ? createQueues(redis) : null;
+// Le code servono all'API per accodare i crawl e per la dashboard.
+const queues = createQueues(redis);
 
 const app = buildApi({
   logger,
@@ -23,7 +23,13 @@ const app = buildApi({
     database: () => database.ping(),
     redis: () => pingRedis(redis),
   },
-  ...(queues && env.BULL_BOARD_USERNAME && env.BULL_BOARD_PASSWORD
+  ...(env.ADMIN_API_TOKEN ? { adminToken: env.ADMIN_API_TOKEN } : {}),
+  sources: {
+    db: database.db,
+    queue: crawlQueueOf(queues),
+    onWarning: (message, error) => logger.warn({ err: error }, message),
+  },
+  ...(env.BULL_BOARD_ENABLED && env.BULL_BOARD_USERNAME && env.BULL_BOARD_PASSWORD
     ? {
         bullBoard: {
           queues: [queues.crawl, queues.ingestion],
@@ -42,7 +48,7 @@ registerShutdown(logger, [
     await redis.quit();
   },
   async () => {
-    await queues?.close();
+    await queues.close();
   },
   () => app.close(),
 ]);

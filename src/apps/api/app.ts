@@ -1,7 +1,9 @@
+import { authPlugin } from "@platform/http/auth";
 import type { Logger } from "@platform/observability/logger";
 import { withTimeout } from "@platform/process/with-timeout";
 import Fastify from "fastify";
 import { type BullBoardOptions, bullBoardPlugin } from "./bull-board";
+import { type SourcesRoutesOptions, sourcesRoutes } from "./routes/sources";
 
 /** Un controllo di prontezza: deve completarsi senza errori se la dipendenza è raggiungibile. */
 export type ReadinessCheck = () => Promise<void>;
@@ -13,6 +15,10 @@ export interface ApiDependencies {
   readinessTimeoutMs?: number;
   /** Se presente, monta la dashboard delle code su /admin/queues. */
   bullBoard?: BullBoardOptions;
+  /** Token admin temporaneo (fino a M6). Senza, le rotte admin rispondono sempre 401. */
+  adminToken?: string;
+  /** Se presente, monta le rotte dei siti. */
+  sources?: SourcesRoutesOptions;
 }
 
 /**
@@ -23,7 +29,9 @@ export function buildApi(deps: ApiDependencies) {
   const app = Fastify({ loggerInstance: deps.logger });
   const readinessTimeoutMs = deps.readinessTimeoutMs ?? 2000;
 
+  app.register(authPlugin, deps.adminToken ? { adminToken: deps.adminToken } : {});
   if (deps.bullBoard) app.register(bullBoardPlugin, deps.bullBoard);
+  if (deps.sources) app.register(sourcesRoutes, deps.sources);
 
   // Liveness: il processo risponde. Non tocca le dipendenze.
   app.get("/health/live", async () => ({ status: "ok" }));

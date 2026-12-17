@@ -27,6 +27,16 @@ export const sources = pgTable(
     id: uuid().primaryKey().defaultRandom(),
     restaurantName: text().notNull(),
     rootUrl: text().notNull().unique("sources_root_url_unique"),
+    /**
+     * Il sito a cui appartiene `rootUrl`: l'host senza `www.` (come `siteKey` nel dominio).
+     * Calcolata dal database e unica: `x.it` e `https://www.x.it/` sono lo stesso sito.
+     */
+    siteKey: text()
+      .notNull()
+      .generatedAlwaysAs(
+        sql`regexp_replace(lower(substring(root_url from '^https?://([^/:?#]+)')), '^www[.]', '')`,
+      )
+      .unique("sources_site_key_unique"),
     status: sourceStatus().notNull().default("active"),
     crawlIntervalHours: integer().notNull().default(168),
     /**

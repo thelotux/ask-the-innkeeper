@@ -11,6 +11,14 @@ export {
   crawlSite,
   DEFAULT_CRAWL_LIMITS,
 } from "./application/crawl-site";
+export {
+  type CreateSourceDeps,
+  type CreateSourceInput,
+  type CreateSourceResult,
+  createSource,
+  InvalidSourceError,
+  SourceAlreadyExistsError,
+} from "./application/create-source";
 export type {
   CrawlQueue,
   FetchedPage,

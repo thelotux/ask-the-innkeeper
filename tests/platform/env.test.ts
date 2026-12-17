@@ -21,4 +21,10 @@ describe("loadEnv", () => {
   test("rifiuta valori non validi", () => {
     expect(() => loadEnv({ ...valid, LOG_LEVEL: "verbose" })).toThrow(/LOG_LEVEL/);
   });
+
+  test("token admin: facoltativo, vuoto conta come assente, almeno 32 caratteri", () => {
+    expect(loadEnv(valid).ADMIN_API_TOKEN).toBeUndefined();
+    expect(loadEnv({ ...valid, ADMIN_API_TOKEN: "" }).ADMIN_API_TOKEN).toBeUndefined();
+    expect(() => loadEnv({ ...valid, ADMIN_API_TOKEN: "corto" })).toThrow(/32 caratteri/);
+  });
 });

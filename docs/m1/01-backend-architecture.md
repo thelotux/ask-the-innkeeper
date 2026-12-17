@@ -128,6 +128,8 @@ modules/<nome>/
   - **Stesso sito:** `www.x.it` e `x.it` coincidono; i sottodomini (es. `prenota.x.it`) no.
   - **Impronta del contenuto:** hash del testo visibile per l'HTML, dei byte per i PDF. Le pagine si salvano in UTF-8 qualunque fosse la codifica originale.
   - **Pagine sparite:** solo dopo un crawl completo, non troncato dal limite di pagine e che ha trovato almeno una pagina, altrimenti una pagina non visitata sembrerebbe rimossa. Solo 404 e 410 dicono che una pagina non c'è più: una pagina non scaricata per timeout o errore 5xx resta.
+- **Aggiunta di un sito (deciso in M2):** `POST /sources` → `createSource` (vedi Scenario A in 03). Validazioni: URL http(s) (un dominio senza schema si intende in https), regole di crawl compilabili, intervallo di riscansione da 1 ora a 1 anno. Doppioni bloccati dal vincolo unico su `site_key`, anche con richieste simultanee.
+- **Autenticazione fino a M6:** un **token admin temporaneo** (`ADMIN_API_TOKEN`, almeno 32 caratteri) mandato come `Authorization: Bearer <token>`. Un hook in `platform/http/auth.ts` risolve il `RequestContext` (`userId`, `role`); le rotte controllano solo il ruolo con `requireRole("admin")`. In M6 cambia solo l'hook. Senza token configurato le rotte admin rispondono sempre 401.
 - **Job di crawl (deciso in M2):**
   - `requestCrawl` crea il CrawlRun `queued` e accoda il job con `jobId = crawlRunId`. **Un solo crawl in coda o in corso per sito** (indice unico parziale): una seconda richiesta restituisce quello esistente.
   - `runCrawl` è idempotente: un CrawlRun già `completed` o `failed` non si riesegue.

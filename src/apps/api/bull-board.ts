@@ -1,8 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
 import { createBullBoard } from "@bull-board/api";
 import { BullMQAdapter } from "@bull-board/api/bullMQAdapter";
 import { FastifyAdapter } from "@bull-board/fastify";
 import basicAuth from "@fastify/basic-auth";
+import { safeEqual } from "@platform/http/safe-equal";
 import type { Queue } from "bullmq";
 import type { FastifyPluginAsync } from "fastify";
 
@@ -12,13 +12,6 @@ export interface BullBoardOptions {
   queues: Queue[];
   username: string;
   password: string;
-}
-
-/** Confronto a tempo costante: il tempo di risposta non rivela quanti caratteri sono giusti. */
-function safeEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
 }
 
 /**

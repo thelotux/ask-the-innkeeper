@@ -1,0 +1,2 @@
+ALTER TABLE "sources" ADD COLUMN "site_key" text GENERATED ALWAYS AS (regexp_replace(lower(substring(root_url from '^https?://([^/:?#]+)')), '^www[.]', '')) STORED NOT NULL;--> statement-breakpoint
+ALTER TABLE "sources" ADD CONSTRAINT "sources_site_key_unique" UNIQUE("site_key");

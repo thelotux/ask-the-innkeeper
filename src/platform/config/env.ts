@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+/** Variabile facoltativa: vuota (`X=` in un file .env) conta come assente. */
+const optionalString = (min: number, message?: string) =>
+  z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().min(min, message).optional(),
+  );
+
 /**
  * Configurazione letta dalle variabili d'ambiente e validata all'avvio.
  * Se manca qualcosa il processo si ferma subito, invece di fallire alla prima richiesta.
@@ -18,10 +25,14 @@ const envSchema = z
     API_HOST: z.string().default("127.0.0.1"),
     API_PORT: z.coerce.number().int().positive().default(3000),
 
+    // Token admin temporaneo per le rotte admin, finché non c'è il login (M6).
+    // Va mandato come `Authorization: Bearer <token>`. Senza, le rotte admin rispondono 401.
+    ADMIN_API_TOKEN: optionalString(32, "almeno 32 caratteri"),
+
     // Dashboard delle code (Bull Board) nell'API: spenta di default, protetta da basic auth.
     BULL_BOARD_ENABLED: z.stringbool().default(false),
-    BULL_BOARD_USERNAME: z.string().min(1).optional(),
-    BULL_BOARD_PASSWORD: z.string().min(12, "almeno 12 caratteri").optional(),
+    BULL_BOARD_USERNAME: optionalString(1),
+    BULL_BOARD_PASSWORD: optionalString(12, "almeno 12 caratteri"),
   })
   .superRefine((env, ctx) => {
     if (!env.BULL_BOARD_ENABLED) return;

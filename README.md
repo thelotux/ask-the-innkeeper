@@ -50,7 +50,7 @@ bun run dev:api
 bun run dev:worker
 ```
 
-Per provare il crawl di un sito (finché non c'è l'API): con il worker avviato,
+Per chiedere il crawl di un sito da riga di comando (lo aggiunge se non c'è, altrimenti lo riscansiona): con il worker avviato,
 
 ```bash
 bun run request-crawl https://www.ristorante.it "Nome del ristorante"
@@ -76,6 +76,13 @@ Altri comandi:
 Endpoint utili in locale:
 
 - API: `http://127.0.0.1:3000/health/live`, `/health/ready`
+- Aggiungere un sito: `POST http://127.0.0.1:3000/sources` con il token admin di `.env` (`ADMIN_API_TOKEN`, generato con `openssl rand -hex 32`):
+
+  ```bash
+  curl -X POST http://127.0.0.1:3000/sources -H "authorization: Bearer $ADMIN_API_TOKEN" -H 'content-type: application/json' -d '{"restaurantName":"Da Mario","rootUrl":"damario.it"}'
+  ```
+
+  Risponde `202` con `sourceId` e `crawlRunId`; `409` con l'id esistente se il sito c'è già
 - Dashboard delle code (Bull Board): `http://127.0.0.1:3000/admin/queues`, con `BULL_BOARD_ENABLED=true`; utente e password sono `BULL_BOARD_USERNAME` e `BULL_BOARD_PASSWORD` in `.env`. Spenta di default e non ammessa in produzione finché non c'è l'autenticazione degli admin (M6)
 - Supabase Studio: `http://127.0.0.1:54323`
 
