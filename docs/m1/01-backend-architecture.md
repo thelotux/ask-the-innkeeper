@@ -10,7 +10,7 @@ Una **guida ai ristoranti interrogabile in linguaggio naturale**, per utenti fin
 - **Fonte della conoscenza:** i **siti web dei ristoranti**. Un admin inserisce l'URL del sito; il sistema lo scansiona (crawling), ne estrae i contenuti e li tiene aggiornati con ri-scansioni periodiche.
 - **Tutto passa dal RAG:** ogni domanda è risolta con una ricerca su chunk e vettori. **Niente dati strutturati estratti** (orari, prezzi, piatti come campi a sé): la conoscenza è solo testo diviso in chunk, con i relativi vettori.
 - **Niente multi-tenancy:** c'è un'unica guida. Gli utenti hanno due ruoli: **admin** (gestisce i siti) e **utente** (fa chat).
-- **Citazioni:** ogni risposta cita la pagina del sito da cui viene, con il suo URL.
+- **Fonti:** sotto ogni risposta ci sono i link alle pagine del sito da cui viene. Le sceglie il sistema, non il modello: nel testo non ci sono numeri di citazione (decisione di M5).
 
 ## 1. Forma del sistema
 
@@ -191,7 +191,7 @@ modules/<nome>/
 ### `chat`
 Un solo modulo, organizzato in due sottocartelle:
 - `conversations/`: CRUD di conversazioni e messaggi, storico.
-- `orchestration/`: riceve la domanda, chiama il retrieval, costruisce contesto e prompt, fa lo streaming SSE dall'LLM, estrae le citazioni e salva la risposta.
+- `orchestration/`: riceve la domanda, chiama il retrieval, costruisce contesto e prompt, fa lo streaming SSE dall'LLM, sceglie le pagine da mostrare come fonti e salva la risposta.
 - **Possiede:** conversations, messages, message_citations.
 - **Prompt:** template versionati nel repository (`chat/domain/prompts.ts`). Ogni messaggio registra l'id e la versione del prompt usato.
 - **Rotte (M5):** `POST /conversations`, `GET /conversations/:id`, `POST /conversations/:id/messages` (risposta in SSE). Fino a M6 servono il token admin temporaneo e `conversations.user_id` resta vuoto: ogni domanda costa chiamate a pagamento, quindi la chat non può essere aperta a chiunque.
@@ -199,9 +199,11 @@ Un solo modulo, organizzato in due sottocartelle:
   1. salva la domanda e la risposta vuota in `streaming` (seq consecutivi, lock sulla conversazione);
   2. **riscrittura** (solo dal secondo messaggio): il modello trasforma l'ultima domanda e gli ultimi 6 messaggi in `{query, keywords, properNouns}` con output strutturato. Budget 2,5 s; se sfora o fallisce si cerca con la domanda più l'ultima domanda dell'utente (ripiego). Le risposte fallite o interrotte non entrano nello storico;
   3. **ricerca** ibrida + rerank: vettori e reranker su `query`, ricerca testuale su query + parole chiave + nomi propri;
-  4. **risposta** in streaming: storico recente + messaggio con le fonti numerate `[1]…[n]` (ristorante, URL, intestazione, testo) e la domanda. Il prompt chiede di rispondere solo dalle fonti, citarle per numero e dire quando non bastano. Se la ricerca non trova niente, il modello riceve "Fonti: nessuna";
-  5. **salvataggio** a fine risposta, in una transazione: testo, stato, richiesta di ricerca, prompt, modelli, token, tempi di ogni passo e citazioni. Si salvano solo i marker davvero presenti nel testo e compresi tra 1 e n; URL e intestazione si copiano, così la citazione resta leggibile anche dopo che il chunk sparisce (`chunk_id` diventa null).
-- **Eventi SSE:** `start` (id dei messaggi) → `sources` (richiesta di ricerca e fonti numerate) → `delta` (pezzi di testo) → `done` (stato, citazioni usate, tempi).
+  4. **risposta** in streaming: storico recente + messaggio con gli estratti (ristorante, intestazione, testo; niente numeri né URL) e la domanda. Il prompt (v3) chiede di rispondere solo dagli estratti, in modo naturale, senza nominare fonti né mettere riferimenti, e di iniziare con "Non trovo questa informazione…" quando mancano. Le risposte nello storico arrivano senza marker: quelle salvate con i prompt v1–v2 li contenevano, e il modello finiva per confrontare numeri vecchi con estratti nuovi. Se la ricerca non trova niente, il modello riceve "Estratti dai siti: nessuno";
+  5. **fonti:** sono le pagine degli estratti dati al modello, nell'ordine del ranking. Se il modello dice che l'informazione non c'è, o non ha scritto niente, la risposta non ha fonti;
+  6. **salvataggio** a fine risposta, in una transazione: testo, stato, richiesta di ricerca, prompt, modelli, token, tempi di ogni passo e fonti (`message_citations`, con `marker` = posizione nel ranking). URL e intestazione si copiano, così la fonte resta leggibile anche dopo che il chunk sparisce (`chunk_id` diventa null).
+- **Pagina di prova:** `GET /chat` serve un unico file HTML (`apps/api/web/chat.html`, JavaScript senza build) per chattare dal browser e vedere la diagnosi di ogni risposta. Sta sulla stessa origine dell'API, quindi niente CORS; la pagina è pubblica, le rotte che chiama vogliono il token. Va sostituita da un frontend vero quando servirà.
+- **Eventi SSE:** `start` (id dei messaggi) → `sources` (richiesta di ricerca ed estratti dati al modello) → `delta` (pezzi di testo) → `done` (stato, pagine da mostrare come fonti, tempi).
 - **Errori:** client disconnesso → la generazione si annulla e si salva il testo fin lì come `interrupted`; errore del modello → `failed` con l'errore salvato; crash dell'API → la riconciliazione (ogni 5 minuti) segna `failed` le risposte ferme in `streaming` da più di 5 minuti.
 - **Modelli:** `anthropic/claude-haiku-5.5` sia per la riscrittura sia per la risposta (`REWRITE_MODEL`, `ANSWER_MODEL` nel `.env`), via OpenRouter con `data_collection: deny`.
 - **Tempi misurati (2026-12-18, trattoria):** primo token in ~2,3 s alla prima domanda, ~3,4–3,8 s nei follow-up. Pesano la riscrittura strutturata (~1,2–2 s, contro ~0,5 s di una risposta semplice dello stesso modello) e l'embedding della domanda (~0,5–0,9 s). Il budget di 3 s al primo token si rispetta solo alla prima domanda: da rivedere in M7.
@@ -275,6 +277,7 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 | Modello di embedding | `openai/text-embedding-3-small` via OpenRouter, 1536 dimensioni | Scelta dell'utente: economico, multilingue, sotto il limite di 2000 dimensioni dell'indice HNSW |
 | Ricerca | ibrida (vettori + testo in OR) con RRF, poi rerank `cohere/rerank-5-pro` | Sul set di valutazione è la variante migliore; il testo recupera i nomi precisi ("vini"), il reranker sistema l'ordine |
 | Modelli della chat | `anthropic/claude-haiku-5.5` per riscrittura e risposta, configurabili | Scelta dell'utente: economico e veloce; si può passare a un modello più forte per la risposta cambiando `ANSWER_MODEL` |
+| Fonti della risposta | link alle pagine sotto la risposta, scelti dal sistema; niente numeri di citazione nel testo | Scelta dell'utente: testo più pulito; i numeri nello storico confondevano il modello. Contro: si mostrano tutte le pagine date al modello, anche quelle che non ha usato |
 | Storico nella chat | ultimi 6 messaggi completati; nessun chunk delle risposte precedenti | Il follow-up è coperto dalla riscrittura, che rifà la ricerca; ripassare i vecchi chunk allungherebbe il prompt a ogni turno |
 | Chat e conversazioni | un modulo, due sottocartelle | Nessun altro consumatore oggi (YAGNI); il taglio resta facile |
 | Nuova versione → ingestion | file nello storage, transazione con la versione, accodamento dopo il commit; riconciliazione periodica degli stati bloccati | Meno pezzi dell'outbox e copre più guasti; recupero in minuti, accettabile per una guida aggiornata settimanalmente |

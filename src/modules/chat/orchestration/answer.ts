@@ -9,7 +9,7 @@ import {
   recentHistory,
   startExchange,
 } from "../conversations/conversations";
-import { citedMarkers } from "../domain/citations";
+import { answerHasSources } from "../domain/citations";
 import { ANSWER_PROMPT, answerUserMessage, REWRITE_PROMPT } from "../domain/prompts";
 import type { MessageTimings, SearchRequest } from "../infra/schema";
 import { buildSearchRequest } from "./rewrite";
@@ -88,17 +88,18 @@ export async function answerQuestion(
   let hits: SearchHit[] = [];
   let text = "";
 
-  const sourcesOf = (markers: number[]): ChatSource[] =>
-    markers.flatMap((marker) => {
-      const hit = hits[marker - 1];
-      return hit
-        ? [{ marker, restaurantName: hit.restaurantName, url: hit.url, heading: hit.heading }]
-        : [];
-    });
+  const sourcesOf = (list: readonly SearchHit[]): ChatSource[] =>
+    list.map((hit, i) => ({
+      marker: i + 1,
+      restaurantName: hit.restaurantName,
+      url: hit.url,
+      heading: hit.heading,
+    }));
 
   const finish = async (status: "completed" | "interrupted" | "failed", error?: unknown) => {
     timings.totalMs = elapsed();
-    const markers = citedMarkers(text, hits.length);
+    // Le fonti della risposta sono gli estratti dati al modello, nell'ordine del ranking.
+    const used = answerHasSources(text) ? hits : [];
     const errorText = error === undefined ? undefined : String((error as Error)?.message ?? error);
     await finishMessage(deps.db, exchange.assistantMessageId, {
       status,
@@ -109,25 +110,18 @@ export async function answerQuestion(
       models,
       usage,
       timings,
-      citations: markers.flatMap((marker) => {
-        const hit = hits[marker - 1];
-        return hit
-          ? [
-              {
-                marker,
-                chunkId: hit.id,
-                url: hit.url,
-                heading: hit.heading,
-                score: hit.rerankScore,
-              },
-            ]
-          : [];
-      }),
+      citations: used.map((hit, i) => ({
+        marker: i + 1,
+        chunkId: hit.id,
+        url: hit.url,
+        heading: hit.heading,
+        score: hit.rerankScore,
+      })),
     });
     emit({
       type: "done",
       status,
-      citations: sourcesOf(markers),
+      citations: sourcesOf(used),
       timings,
       ...(errorText && status === "failed" ? { error: "risposta non riuscita" } : {}),
     });
@@ -167,12 +161,7 @@ export async function answerQuestion(
     emit({
       type: "sources",
       searchRequest,
-      sources: hits.map((hit, i) => ({
-        marker: i + 1,
-        restaurantName: hit.restaurantName,
-        url: hit.url,
-        heading: hit.heading,
-      })),
+      sources: sourcesOf(hits),
     });
 
     const stream = deps.answerer.stream({
@@ -183,10 +172,8 @@ export async function answerQuestion(
           role: "user",
           content: answerUserMessage(
             input.question,
-            hits.map((hit, i) => ({
-              marker: i + 1,
+            hits.map((hit) => ({
               restaurantName: hit.restaurantName,
-              url: hit.url,
               contextHeader: hit.contextHeader,
               content: hit.content,
             })),

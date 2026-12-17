@@ -3,6 +3,7 @@ import type { Logger } from "@platform/observability/logger";
 import { withTimeout } from "@platform/process/with-timeout";
 import Fastify from "fastify";
 import { type BullBoardOptions, bullBoardPlugin } from "./bull-board";
+import { chatPageRoute } from "./routes/chat-page";
 import { type ConversationsRoutesOptions, conversationsRoutes } from "./routes/conversations";
 import { type SourcesRoutesOptions, sourcesRoutes } from "./routes/sources";
 
@@ -35,7 +36,10 @@ export function buildApi(deps: ApiDependencies) {
   app.register(authPlugin, deps.adminToken ? { adminToken: deps.adminToken } : {});
   if (deps.bullBoard) app.register(bullBoardPlugin, deps.bullBoard);
   if (deps.sources) app.register(sourcesRoutes, deps.sources);
-  if (deps.chat) app.register(conversationsRoutes, deps.chat);
+  if (deps.chat) {
+    app.register(conversationsRoutes, deps.chat);
+    app.register(chatPageRoute);
+  }
 
   // Liveness: il processo risponde. Non tocca le dipendenze.
   app.get("/health/live", async () => ({ status: "ok" }));

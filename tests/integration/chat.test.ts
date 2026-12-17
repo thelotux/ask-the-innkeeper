@@ -171,7 +171,7 @@ describe("chat", () => {
   test("risponde in streaming, salva risposta, richiesta di ricerca e citazioni", async () => {
     const url = await siteWithMenu();
     const conversationId = await newConversation();
-    const answerer = fakeLlm(["La pecora costa ", "10 euro [1]."]);
+    const answerer = fakeLlm(["La pecora costa ", "10 euro."]);
     const events = await ask(depsWith(answerer.llm), conversationId, "quanto costa la pecora?");
 
     expect(events.map((e) => e.type)).toEqual(["start", "sources", "delta", "delta", "done"]);
@@ -185,9 +185,10 @@ describe("chat", () => {
       citations: [{ marker: 1, url }],
     });
 
-    // Al modello: fonti numerate e domanda.
+    // Al modello: estratti senza numeri né URL, e la domanda.
     const prompt = answerer.requests[0]?.messages.at(-1)?.content ?? "";
-    expect(prompt).toContain('<fonte numero="1"');
+    expect(prompt).toContain('<estratto ristorante="Osteria di prova">');
+    expect(prompt).not.toContain(url);
     expect(prompt).toContain("Domanda: quanto costa la pecora?");
 
     const [question, answer] = await messagesOf(conversationId);
@@ -196,9 +197,9 @@ describe("chat", () => {
       seq: 2,
       role: "assistant",
       status: "completed",
-      content: "La pecora costa 10 euro [1].",
+      content: "La pecora costa 10 euro.",
       promptId: "chat-answer",
-      promptVersion: 2,
+      promptVersion: 3,
       searchRequest: { query: "quanto costa la pecora?", source: "original" },
       usage: { answer: { promptTokens: 100, completionTokens: 5 } },
     });
@@ -214,7 +215,7 @@ describe("chat", () => {
     await siteWithMenu();
     const conversationId = await newConversation();
     const rewriter = fakeLlm([]);
-    const deps = depsWith(fakeLlm(["10 euro [1]."]).llm, rewriter.llm);
+    const deps = depsWith(fakeLlm(["10 euro."]).llm, rewriter.llm);
     await ask(deps, conversationId, "avete la pecora?");
     const events = await ask(deps, conversationId, "e quanto costa?");
 
@@ -256,6 +257,27 @@ describe("chat", () => {
     expect(answer?.error).toContain("provider giù");
   });
 
+  test("se il modello non trova l'informazione la risposta non ha fonti", async () => {
+    await siteWithMenu();
+    const conversationId = await newConversation();
+    const events = await ask(
+      depsWith(fakeLlm(["Non trovo questa informazione sul sito del ristorante."]).llm),
+      conversationId,
+      "pecora a domicilio?",
+    );
+    expect(events.at(-1)).toMatchObject({ type: "done", status: "completed", citations: [] });
+  });
+
+  test("nello storico le risposte vecchie arrivano senza numeri di citazione", async () => {
+    await siteWithMenu();
+    const conversationId = await newConversation();
+    await ask(depsWith(fakeLlm(["Costa 10 euro [1]."]).llm), conversationId, "pecora?");
+    const answerer = fakeLlm(["ok"]);
+    await ask(depsWith(answerer.llm), conversationId, "e il resto?");
+    const history = answerer.requests[0]?.messages ?? [];
+    expect(history[1]).toEqual({ role: "assistant", content: "Costa 10 euro." });
+  });
+
   test("le risposte fallite non entrano nello storico", async () => {
     await siteWithMenu();
     const conversationId = await newConversation();
@@ -286,7 +308,7 @@ describe("chat", () => {
   test("la conversazione si rilegge con i messaggi e le citazioni", async () => {
     const url = await siteWithMenu();
     const conversationId = await newConversation();
-    await ask(depsWith(fakeLlm(["10 euro [1]."]).llm), conversationId, "pecora?");
+    await ask(depsWith(fakeLlm(["10 euro."]).llm), conversationId, "pecora?");
     const view = await getConversation(db, conversationId, null);
     expect(view?.title).toBe("pecora?");
     expect(view?.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
@@ -323,9 +345,17 @@ describe("API della chat", () => {
       logger: pino({ level: "silent" }),
       readinessChecks: {},
       adminToken: "t".repeat(32),
-      chat: depsWith(fakeLlm(["Costa ", "10 euro [1]."]).llm),
+      chat: depsWith(fakeLlm(["Costa ", "10 euro."]).llm),
     });
   const auth = { authorization: `Bearer ${"t".repeat(32)}` };
+
+  test("la pagina di prova è servita su /chat", async () => {
+    const response = await app().inject({ method: "GET", url: "/chat" });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain("text/html");
+    expect(response.headers["content-security-policy"]).toContain("connect-src 'self'");
+    expect(response.body).toContain("/conversations");
+  });
 
   test("senza token 401, conversazione sconosciuta 404, domanda vuota 400", async () => {
     const api = app();
@@ -376,7 +406,9 @@ describe("API della chat", () => {
     });
     expect(view.json().messages[1]).toMatchObject({
       role: "assistant",
-      content: "Costa 10 euro [1].",
+      content: "Costa 10 euro.",
+      searchRequest: { query: "quanto costa la pecora?", source: "original" },
     });
+    expect(view.json().messages[1].timings.totalMs).toBeGreaterThanOrEqual(0);
   });
 });

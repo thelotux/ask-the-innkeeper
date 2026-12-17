@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guida ai ristoranti · chat di prova</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e3e1dc;
+    --accent: #9a3b1e; --accent-soft: #f6e7e1; --user: #ecebe6; --warn: #8a5a00; --warn-soft: #fbf1dc;
+    --bad: #a12a2a; --bad-soft: #f8e3e3; --ok: #2f6b3a;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; gap: 12px; align-items: center; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0 auto 0 0; font-weight: 600; }
+  header h1 span { color: var(--muted); font-weight: 400; }
+  input, textarea, button { font: inherit; }
+  input[type=password] { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 220px; }
+  button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #token-state { font-size: 13px; color: var(--muted); }
+  main { flex: 1; overflow-y: auto; }
+  #messages { max-width: 820px; margin: 0 auto; padding: 24px 20px 40px; display: flex; flex-direction: column; gap: 18px; }
+  .empty { color: var(--muted); text-align: center; margin-top: 15vh; line-height: 1.6; }
+  .msg { line-height: 1.55; }
+  .msg.user { align-self: flex-end; background: var(--user); padding: 10px 14px; border-radius: 14px 14px 4px 14px; max-width: 80%; white-space: pre-wrap; }
+  .msg.assistant { background: var(--panel); border: 1px solid var(--line); border-radius: 4px 14px 14px 14px; padding: 12px 16px; }
+  .msg.assistant p { margin: 0 0 8px; }
+  .msg.assistant p:last-child, .msg.assistant ul:last-child { margin-bottom: 0; }
+  .msg.assistant ul { margin: 0 0 8px; padding-left: 20px; }
+  .pages { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .pages a { color: var(--accent); text-decoration: none; }
+  .pages a:hover { text-decoration: underline; }
+  .cursor::after { content: "▍"; color: var(--muted); animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .waiting { color: var(--muted); font-style: italic; }
+  .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; margin-top: 8px; }
+  .badge.interrupted { background: var(--warn-soft); color: var(--warn); }
+  .badge.failed { background: var(--bad-soft); color: var(--bad); }
+  details.diag { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 8px; font-size: 13px; color: var(--muted); }
+  details.diag summary { cursor: pointer; user-select: none; }
+  details.diag h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 4px; color: var(--muted); }
+  .diag .query { color: var(--ink); }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--user); margin-left: 6px; }
+  .tag.fallback { background: var(--warn-soft); color: var(--warn); }
+  .tag.rewrite { background: var(--accent-soft); color: var(--accent); }
+  .diag ol { margin: 0; padding-left: 0; list-style: none; }
+  .diag li { padding: 3px 0; display: flex; gap: 8px; }
+  .diag li .n { font-weight: 600; min-width: 26px; color: var(--muted); }
+  .diag li a { color: var(--ink); }
+  .timings { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .timings b { color: var(--ink); font-weight: 600; }
+  .timings .slow b { color: var(--bad); }
+  footer { border-top: 1px solid var(--line); background: var(--panel); padding: 12px 20px; }
+  form { max-width: 820px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end; }
+  textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 44px; max-height: 160px; }
+  textarea:focus, input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  #error { max-width: 820px; margin: 0 auto 8px; color: var(--bad); font-size: 13px; }
+  #error:empty { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guida ai ristoranti <span>· chat di prova</span></h1>
+  <input id="token" type="password" placeholder="Token admin" autocomplete="off" aria-label="Token admin">
+  <button id="save-token" type="button">Salva token</button>
+  <span id="token-state"></span>
+  <button id="new-conversation" type="button">Nuova conversazione</button>
+</header>
+<main id="scroller"><div id="messages"></div></main>
+<footer>
+  <div id="error" role="alert"></div>
+  <form id="ask">
+    <textarea id="question" rows="1" placeholder="Fai una domanda sui ristoranti… (Invio per inviare, Maiusc+Invio per andare a capo)" aria-label="Domanda"></textarea>
+    <button id="send" class="primary" type="submit">Invia</button>
+    <button id="stop" type="button" hidden>Ferma</button>
+  </form>
+</footer>
+<script>
+"use strict";
+// Pagina di prova della chat (fino a M6): token admin nel localStorage, una conversazione alla volta.
+const $ = (id) => document.getElementById(id);
+const store = {
+  get token() { return localStorage.getItem("chat.token") ?? ""; },
+  set token(v) { v ? localStorage.setItem("chat.token", v) : localStorage.removeItem("chat.token"); },
+  get conversation() { return localStorage.getItem("chat.conversation"); },
+  set conversation(v) { v ? localStorage.setItem("chat.conversation", v) : localStorage.removeItem("chat.conversation"); },
+};
+let controller = null;
+
+function showError(text) { $("error").textContent = text ?? ""; }
+function updateTokenState() { $("token-state").textContent = store.token ? "token salvato" : "nessun token"; }
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: { authorization: `Bearer ${store.token}`, ...(options.body ? { "content-type": "application/json" } : {}) },
+  });
+  if (response.status === 401) throw new Error("Token mancante o non valido: inseriscilo in alto e salvalo.");
+  return response;
+}
+
+// --- Rendering ---------------------------------------------------------------------------------
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+/** Markdown minimo (paragrafi, elenchi, grassetto). Il testo è escapato prima; i marker [n] delle risposte vecchie si tolgono. */
+function renderAnswer(text) {
+  const inline = (line) =>
+    escapeHtml(line.replace(/\s?\[\d+(?:\s*,\s*\d+)*\]/g, ""))
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  const html = [];
+  let list = null;
+  let paragraph = [];
+  const flushParagraph = () => { if (paragraph.length) html.push(`<p>${paragraph.join("<br>")}</p>`); paragraph = []; };
+  const flushList = () => { if (list) html.push(`<ul>${list.join("")}</ul>`); list = null; };
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd();
+    const item = line.match(/^\s*[-*•]\s+(.*)$/);
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (item) { flushParagraph(); list = list ?? []; list.push(`<li>${inline(item[1])}</li>`); }
+    else if (!line.trim()) { flushParagraph(); flushList(); }
+    else if (heading) { flushParagraph(); flushList(); html.push(`<p><strong>${inline(heading[1])}</strong></p>`); }
+    else { flushList(); paragraph.push(inline(line)); }
+  }
+  flushParagraph(); flushList();
+  return html.join("");
+}
+
+const REQUEST_LABEL = { original: "domanda originale", rewrite: "riscritta", fallback: "ripiego" };
+const TIMING_LABEL = [["rewriteMs", "riscrittura"], ["embedMs", "embedding"], ["dbMs", "database"], ["rerankMs", "rerank"], ["firstTokenMs", "primo token"], ["totalMs", "totale"]];
+
+function renderDiagnosis(state) {
+  const parts = [];
+  if (state.searchRequest) {
+    const r = state.searchRequest;
+    parts.push(`<h3>Ricerca</h3><div class="query">${escapeHtml(r.query)}<span class="tag ${r.source}">${REQUEST_LABEL[r.source] ?? r.source}</span></div>`);
+    if (r.keywords?.length) parts.push(`<div>parole chiave: ${escapeHtml(r.keywords.join(", "))}</div>`);
+    if (r.properNouns?.length) parts.push(`<div>nomi propri: ${escapeHtml(r.properNouns.join(", "))}</div>`);
+  }
+  if (state.sources) {
+    const rows = state.sources.map((s) => `<li><span class="n">${s.marker}.</span><span>${escapeHtml(s.restaurantName ?? "")} · <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.heading ?? s.url)}</a></span></li>`);
+    parts.push(`<h3>Estratti dati al modello (${state.sources.length})</h3>${rows.length ? `<ol>${rows.join("")}</ol>` : "<div>nessuno: la ricerca non ha trovato niente di pertinente</div>"}`);
+  }
+  if (state.timings) {
+    const cells = TIMING_LABEL.filter(([k]) => state.timings[k] !== undefined)
+      .map(([k, label]) => `<span class="${k === "firstTokenMs" && state.timings[k] > 3000 ? "slow" : ""}">${label} <b>${state.timings[k]} ms</b></span>`);
+    if (cells.length) parts.push(`<h3>Tempi</h3><div class="timings">${cells.join("")}</div>`);
+  }
+  return parts.length ? `<details class="diag"><summary>Diagnosi</summary>${parts.join("")}</details>` : "";
+}
+
+/** Le pagine da cui viene la risposta, scelte dal sistema: una per sezione, senza ripetizioni. */
+function renderPages(state) {
+  if (state.streaming || !state.citations.length) return "";
+  const seen = new Set();
+  const links = [];
+  for (const c of state.citations) {
+    const key = `${c.url}#${c.heading ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const label = escapeHtml(c.heading ?? c.url);
+    links.push(c.available === false
+      ? `<span title="pagina non più disponibile">${label}</span>`
+      : `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+  }
+  return `<div class="pages">Da: ${links.join(" · ")}</div>`;
+}
+
+const STATUS_LABEL = { interrupted: "interrotta", failed: "non riuscita", streaming: "in corso o rimasta a metà" };
+
+function renderAssistant(element, state) {
+  const open = element.querySelector("details.diag")?.open ?? false;
+  const body = state.content
+    ? `<div class="${state.streaming ? "cursor" : ""}">${renderAnswer(state.content)}</div>`
+    : `<div class="waiting">${state.streaming ? (state.sources ? "scrivo la risposta…" : "cerco nei siti…") : "nessun testo"}</div>`;
+  const badge = !state.streaming && state.status !== "completed" ? `<span class="badge ${state.status}">risposta ${STATUS_LABEL[state.status] ?? state.status}</span>` : "";
+  element.innerHTML = body + renderPages(state) + badge + renderDiagnosis(state);
+  if (open) element.querySelector("details.diag")?.setAttribute("open", "");
+}
+
+function addMessage(role) {
+  $("messages").querySelector(".empty")?.remove();
+  const element = document.createElement("div");
+  element.className = `msg ${role}`;
+  $("messages").append(element);
+  return element;
+}
+
+function scrollToEnd() {
+  const s = $("scroller");
+  if (s.scrollHeight - s.scrollTop - s.clientHeight < 160) s.scrollTop = s.scrollHeight;
+}
+
+function showEmpty() {
+  $("messages").innerHTML = '<div class="empty">Chiedi qualcosa sui ristoranti della guida.<br>Per esempio: «quali sono gli antipasti?», poi «e quanto costa l’agnello alla pastora?»</div>';
+}
+
+// --- Conversazione ---------------------------------------------------------------------------
+
+async function loadConversation() {
+  const id = store.conversation;
+  if (!id || !store.token) return showEmpty();
+  try {
+    const response = await api(`/conversations/${id}`);
+    if (response.status === 404) { store.conversation = null; return showEmpty(); }
+    const conversation = await response.json();
+    $("messages").innerHTML = "";
+    if (!conversation.messages.length) showEmpty();
+    for (const m of conversation.messages) {
+      const element = addMessage(m.role);
+      if (m.role === "user") element.textContent = m.content;
+      else renderAssistant(element, { content: m.content, status: m.status, streaming: false, searchRequest: m.searchRequest, timings: m.timings, citations: m.citations, sources: null });
+    }
+    $("scroller").scrollTop = $("scroller").scrollHeight;
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+async function ensureConversation() {
+  if (store.conversation) return store.conversation;
+  const response = await api("/conversations", { method: "POST" });
+  if (!response.ok) throw new Error(`Conversazione non creata (HTTP ${response.status})`);
+  store.conversation = (await response.json()).conversationId;
+  return store.conversation;
+}
+
+/** Legge lo stream SSE della risposta: eventi `start`, `sources`, `delta`, `done`. */
+async function* readEvents(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    for (let end = buffer.indexOf("\n\n"); end !== -1; end = buffer.indexOf("\n\n")) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      let type = "message";
+      let data = "";
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event: ")) type = line.slice(7);
+        else if (line.startsWith("data: ")) data += line.slice(6);
+      }
+      if (data) yield { type, data: JSON.parse(data) };
+    }
+  }
+}
+
+function setBusy(busy) {
+  $("send").disabled = busy;
+  $("question").disabled = busy;
+  $("stop").hidden = !busy;
+  $("new-conversation").disabled = busy;
+}
+
+async function ask(question) {
+  showError("");
+  setBusy(true);
+  const state = { content: "", status: "streaming", streaming: true, searchRequest: null, sources: null, citations: [], timings: null };
+  let assistant = null;
+  controller = new AbortController();
+  try {
+    const id = await ensureConversation();
+    let response = await api(`/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ question }), signal: controller.signal });
+    if (response.status === 404) {
+      // La conversazione salvata non esiste più: se ne apre una nuova.
+      store.conversation = null;
+      $("messages").innerHTML = "";
+      const fresh = await ensureConversation();
+      response = await api(`/conversations/${fresh}/messages`, { method: "POST", body: JSON.stringify({ question }), signal: controller.signal });
+    }
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.message ?? `Richiesta non riuscita (HTTP ${response.status})`);
+    }
+    addMessage("user").textContent = question;
+    assistant = addMessage("assistant");
+    renderAssistant(assistant, state);
+    scrollToEnd();
+    for await (const event of readEvents(response)) {
+      if (event.type === "sources") { state.searchRequest = event.data.searchRequest; state.sources = event.data.sources; }
+      else if (event.type === "delta") state.content += event.data.text;
+      else if (event.type === "done") { Object.assign(state, { status: event.data.status, citations: event.data.citations, timings: event.data.timings, streaming: false }); }
+      renderAssistant(assistant, state);
+      scrollToEnd();
+    }
+    if (state.streaming) { state.streaming = false; state.status = "interrupted"; renderAssistant(assistant, state); }
+  } catch (error) {
+    if (error.name === "AbortError") {
+      if (assistant) { state.streaming = false; state.status = "interrupted"; renderAssistant(assistant, state); }
+    } else {
+      showError(error.message);
+      if (assistant) { state.streaming = false; state.status = "failed"; renderAssistant(assistant, state); }
+    }
+  } finally {
+    controller = null;
+    setBusy(false);
+    $("question").focus();
+  }
+}
+
+// --- Eventi -----------------------------------------------------------------------------------
+
+$("save-token").addEventListener("click", () => {
+  store.token = $("token").value.trim();
+  $("token").value = "";
+  updateTokenState();
+  showError("");
+  loadConversation();
+});
+$("new-conversation").addEventListener("click", () => { store.conversation = null; showError(""); showEmpty(); $("question").focus(); });
+$("stop").addEventListener("click", () => controller?.abort());
+$("ask").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const question = $("question").value.trim();
+  if (!question || controller) return;
+  if (!store.token) return showError("Inserisci il token admin in alto e salvalo.");
+  $("question").value = "";
+  $("question").style.height = "";
+  ask(question);
+});
+$("question").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("ask").requestSubmit(); }
+});
+$("question").addEventListener("input", (event) => {
+  event.target.style.height = "";
+  event.target.style.height = `${Math.min(event.target.scrollHeight, 160)}px`;
+});
+
+updateTokenState();
+loadConversation();
+$("question").focus();
+</script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import type { Db } from "@platform/db/client";
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { stripCitationMarkers } from "../domain/citations";
 import {
   conversations,
   type MessageModels,
@@ -50,6 +51,9 @@ export interface ConversationView {
     content: string;
     status: "streaming" | "completed" | "interrupted" | "failed";
     createdAt: Date;
+    /** Diagnosi della risposta: richiesta di ricerca e tempi (null per le domande). */
+    searchRequest: SearchRequest | null;
+    timings: MessageTimings | null;
     citations: { marker: number; url: string; heading: string | null; available: boolean }[];
   }[];
 }
@@ -69,6 +73,8 @@ export async function getConversation(
       content: messages.content,
       status: messages.status,
       createdAt: messages.createdAt,
+      searchRequest: messages.searchRequest,
+      timings: messages.timings,
     })
     .from(messages)
     .where(eq(messages.conversationId, conversationId))
@@ -120,7 +126,10 @@ export async function recentHistory(
     .reverse()
     .filter((r) => r.role === "user" || r.status === "completed")
     .filter((r, i, all) => r.role === "assistant" || all[i + 1]?.role === "assistant");
-  return usable.slice(-limit).map(({ role, content }) => ({ role, content }));
+  return usable.slice(-limit).map(({ role, content }) => ({
+    role,
+    content: role === "assistant" ? stripCitationMarkers(content) : content,
+  }));
 }
 
 /**

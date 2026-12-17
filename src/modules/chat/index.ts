@@ -10,7 +10,7 @@ export {
   getConversation,
   STALE_STREAMING_MS,
 } from "./conversations/conversations";
-export { citedMarkers } from "./domain/citations";
+export { answerHasSources, stripCitationMarkers } from "./domain/citations";
 export { ANSWER_PROMPT, REWRITE_PROMPT } from "./domain/prompts";
 export {
   answerQuestion,

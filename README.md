@@ -10,15 +10,15 @@ Monolite modulare con due processi (API server + worker).
 
 ## Milestone
 
-| Milestone | Obiettivo             | Stato                                          |
-| --------- | --------------------- | ---------------------------------------------- |
-| M1        | System Design         | Completata                                     |
-| M2        | Document Ingestion    | Completata                                     |
-| M3        | Chunking & Embeddings | Completata                                     |
-| M4        | Retrieval             | Completata                                     |
-| M5        | Chat API              | In corso: conversazioni, riscrittura, risposta in SSE con citazioni |
-| M6        | Knowledge Management  | —                                              |
-| M7        | Production Readiness  | —                                              |
+| Milestone | Obiettivo             | Stato                                                                          |
+| --------- | --------------------- | ------------------------------------------------------------------------------ |
+| M1        | System Design         | Completata                                                                     |
+| M2        | Document Ingestion    | Completata                                                                     |
+| M3        | Chunking & Embeddings | Completata                                                                     |
+| M4        | Retrieval             | Completata                                                                     |
+| M5        | Chat API              | In corso: conversazioni, riscrittura, risposta in SSE con le pagine di origine |
+| M6        | Knowledge Management  | —                                                                              |
+| M7        | Production Readiness  | —                                                                              |
 
 ## Documenti di design
 
@@ -65,7 +65,9 @@ bun run search "che vini avete?"     # --strategy dense|sparse|hybrid|hybrid-rer
 bun run eval:retrieval --details      # @1, @3, @10, MRR per strategia
 ```
 
-Per provare la chat con l'API avviata (`bun src/apps/api/main.ts`), con il token admin del `.env` (la risposta arriva come eventi SSE `start`, `sources`, `delta`, `done`):
+Per chattare dal browser, con l'API avviata (`bun src/apps/api/main.ts`), apri <http://127.0.0.1:3000/chat>, inserisci il token admin del `.env` (`ADMIN_API_TOKEN`) e salvalo. Sotto ogni risposta, "Da:" elenca le pagine del sito da cui viene e "Diagnosi" mostra la ricerca fatta (domanda originale, riscritta o ripiego), gli estratti dati al modello e i tempi di ogni passo. "Ferma" interrompe la risposta, che resta salvata come interrotta. La pagina è solo per i test in locale fino a M6: il token resta nel `localStorage` del browser.
+
+Oppure da terminale, con l'API avviata (`bun src/apps/api/main.ts`), con il token admin del `.env` (la risposta arriva come eventi SSE `start`, `sources`, `delta`, `done`):
 
 ```bash
 curl -s -X POST -H "authorization: Bearer $ADMIN_API_TOKEN" http://127.0.0.1:3000/conversations
