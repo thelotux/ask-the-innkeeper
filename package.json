@@ -26,6 +26,9 @@
     "supabase"
   ],
   "dependencies": {
+    "@bull-board/api": "^9.14.0",
+    "@bull-board/fastify": "^9.14.0",
+    "@fastify/basic-auth": "^6.3.1",
     "@supabase/storage-js": "^2.120.1",
     "bullmq": "^6.7.15",
     "drizzle-orm": "^0.45.4",

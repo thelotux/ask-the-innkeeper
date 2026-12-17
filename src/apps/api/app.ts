@@ -1,6 +1,7 @@
 import type { Logger } from "@platform/observability/logger";
 import { withTimeout } from "@platform/process/with-timeout";
 import Fastify from "fastify";
+import { type BullBoardOptions, bullBoardPlugin } from "./bull-board";
 
 /** Un controllo di prontezza: deve completarsi senza errori se la dipendenza è raggiungibile. */
 export type ReadinessCheck = () => Promise<void>;
@@ -10,6 +11,8 @@ export interface ApiDependencies {
   readinessChecks: Record<string, ReadinessCheck>;
   /** Oltre questo tempo un controllo conta come fallito. Default 2000 ms. */
   readinessTimeoutMs?: number;
+  /** Se presente, monta la dashboard delle code su /admin/queues. */
+  bullBoard?: BullBoardOptions;
 }
 
 /**
@@ -19,6 +22,8 @@ export interface ApiDependencies {
 export function buildApi(deps: ApiDependencies) {
   const app = Fastify({ loggerInstance: deps.logger });
   const readinessTimeoutMs = deps.readinessTimeoutMs ?? 2000;
+
+  if (deps.bullBoard) app.register(bullBoardPlugin, deps.bullBoard);
 
   // Liveness: il processo risponde. Non tocca le dipendenze.
   app.get("/health/live", async () => ({ status: "ok" }));

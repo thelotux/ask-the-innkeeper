@@ -76,6 +76,7 @@ Altri comandi:
 Endpoint utili in locale:
 
 - API: `http://127.0.0.1:3000/health/live`, `/health/ready`
+- Dashboard delle code (Bull Board): `http://127.0.0.1:3000/admin/queues`, con `BULL_BOARD_ENABLED=true`; utente e password sono `BULL_BOARD_USERNAME` e `BULL_BOARD_PASSWORD` in `.env`. Spenta di default e non ammessa in produzione finché non c'è l'autenticazione degli admin (M6)
 - Supabase Studio: `http://127.0.0.1:54323`
 
 ## Struttura
