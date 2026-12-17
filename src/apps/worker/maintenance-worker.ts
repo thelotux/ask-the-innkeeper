@@ -1,3 +1,4 @@
+import { failStaleStreamingMessages } from "@modules/chat";
 import { renotifyStaleVersions, type VersionNotifier } from "@modules/documents";
 import { type CrawlQueue, reconcileCrawls, requestDueRecrawls } from "@modules/sources";
 import type { Db } from "@platform/db/client";
@@ -36,10 +37,13 @@ export async function runMaintenance(
         notifier: deps.versionNotifier,
         onWarning,
       });
+      // Risposte della chat rimaste `streaming` per un crash dell'API: diventano `failed`.
+      const messagesFailed = await failStaleStreamingMessages(deps.db);
       return {
         crawlsFailed: crawls.failed.length,
         crawlsRequeued: crawls.requeued.length,
         versionsRenotified: versions.length,
+        messagesFailed,
       };
     }
   }

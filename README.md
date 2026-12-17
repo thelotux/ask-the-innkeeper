@@ -15,8 +15,8 @@ Monolite modulare con due processi (API server + worker).
 | M1        | System Design         | Completata                                     |
 | M2        | Document Ingestion    | Completata                                     |
 | M3        | Chunking & Embeddings | Completata                                     |
-| M4        | Retrieval             | In corso: ricerca ibrida, rerank e valutazione |
-| M5        | Chat API              | —                                              |
+| M4        | Retrieval             | Completata                                     |
+| M5        | Chat API              | In corso: conversazioni, riscrittura, risposta in SSE con citazioni |
 | M6        | Knowledge Management  | —                                              |
 | M7        | Production Readiness  | —                                              |
 
@@ -63,6 +63,14 @@ Per provare la ricerca e per confrontare le strategie sul set di valutazione (ch
 ```bash
 bun run search "che vini avete?"     # --strategy dense|sparse|hybrid|hybrid-rerank, --top 10
 bun run eval:retrieval --details      # @1, @3, @10, MRR per strategia
+```
+
+Per provare la chat con l'API avviata (`bun src/apps/api/main.ts`), con il token admin del `.env` (la risposta arriva come eventi SSE `start`, `sources`, `delta`, `done`):
+
+```bash
+curl -s -X POST -H "authorization: Bearer $ADMIN_API_TOKEN" http://127.0.0.1:3000/conversations
+curl -N -X POST -H "authorization: Bearer $ADMIN_API_TOKEN" -H 'content-type: application/json' \
+  --data '{"question":"quali sono gli antipasti?"}' http://127.0.0.1:3000/conversations/<id>/messages
 ```
 
 Controlli (gli stessi da far girare in CI):

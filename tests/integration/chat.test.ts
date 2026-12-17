@@ -1,0 +1,382 @@
+/**
+ * Chat su Postgres locale con modelli finti: nessuna chiamata a OpenRouter.
+ * Ogni test crea il suo sito e le sue conversazioni e cancella solo quelli.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import {
+  answerQuestion,
+  type ChatDeps,
+  type ChatEvent,
+  ConversationNotFoundError,
+  createConversation,
+  failStaleStreamingMessages,
+  getConversation,
+} from "@modules/chat";
+import { conversations, messageCitations, messages } from "@modules/chat/infra/schema";
+import { cleanTextKeyOf, noopVersionNotifier, registerVersion } from "@modules/documents";
+import { documentVersions } from "@modules/documents/infra/schema";
+import { ingestVersion } from "@modules/ingestion";
+import { sources } from "@modules/sources/infra/schema";
+import type { EmbeddingProvider } from "@platform/ai/embeddings";
+import type { LlmProvider, LlmRequest } from "@platform/ai/llm";
+import type { RerankProvider } from "@platform/ai/rerank";
+import { loadEnv } from "@platform/config/env";
+import { createDatabase } from "@platform/db/client";
+import {
+  createSupabaseFileStorage,
+  type FileStorage,
+  loadStorageEnv,
+} from "@platform/storage/file-storage";
+import { asc, eq, inArray, sql } from "drizzle-orm";
+import pino from "pino";
+import { buildApi } from "../../src/apps/api/app";
+
+const database = createDatabase({ url: loadEnv().DATABASE_URL, maxConnections: 4 });
+const db = database.db;
+let storage: FileStorage;
+const createdSources: string[] = [];
+const createdConversations: string[] = [];
+
+beforeAll(async () => {
+  storage = await createSupabaseFileStorage(loadStorageEnv());
+});
+
+afterEach(async () => {
+  if (createdConversations.length > 0) {
+    await db.delete(conversations).where(inArray(conversations.id, createdConversations));
+    createdConversations.length = 0;
+  }
+  if (createdSources.length > 0) {
+    const rows = await db
+      .select({ key: documentVersions.storageKey })
+      .from(documentVersions)
+      .where(inArray(documentVersions.sourceId, createdSources));
+    await storage.remove(rows.flatMap((r) => [r.key, cleanTextKeyOf(r.key)]));
+    await db.delete(sources).where(inArray(sources.id, createdSources));
+    createdSources.length = 0;
+  }
+});
+
+afterAll(async () => {
+  await database.close();
+});
+
+const embedder: EmbeddingProvider = {
+  provider: "openrouter",
+  model: "openai/text-embedding-3-small",
+  dimension: 1536,
+  embedDocuments: async (texts) => texts.map(() => Array.from({ length: 1536 }, () => 1)),
+  embedQuery: async () => Array.from({ length: 1536 }, () => 1),
+};
+
+/** Mette in cima i chunk con la parola "Pastora" del sito di prova. */
+const reranker: RerankProvider = {
+  model: "rerank-finto",
+  rerank: async (_q, docs, topN) =>
+    docs
+      .map((doc, index) => ({ index, score: doc.includes("Pastora di prova") ? 0.9 : 0.01 }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, topN),
+};
+
+/** Un modello finto che risponde con i pezzi dati e registra le richieste. */
+function fakeLlm(parts: string[], options: { failAfter?: number; pauseAfter?: number } = {}) {
+  const requests: LlmRequest[] = [];
+  const llm: LlmProvider = {
+    model: "llm-finto",
+    async *stream(request) {
+      requests.push(request);
+      for (const [i, text] of parts.entries()) {
+        if (options.failAfter === i) throw new Error("provider giù");
+        if (options.pauseAfter === i) {
+          await new Promise((_, reject) =>
+            request.signal?.addEventListener("abort", () => reject(new Error("annullata"))),
+          );
+        }
+        yield { type: "text", text };
+      }
+      yield {
+        type: "done",
+        finishReason: "stop",
+        usage: { promptTokens: 100, completionTokens: 5 },
+      };
+    },
+    generateObject: (async (request: LlmRequest) => {
+      requests.push(request);
+      return { value: { query: "prezzo della Pastora di prova", keywords: [], properNouns: [] } };
+    }) as unknown as LlmProvider["generateObject"],
+  };
+  return { llm, requests };
+}
+
+async function siteWithMenu() {
+  const root = `https://test-${crypto.randomUUID().slice(0, 8)}.example`;
+  const [source] = await db
+    .insert(sources)
+    .values({ restaurantName: "Osteria di prova", rootUrl: `${root}/` })
+    .returning({ id: sources.id });
+  if (!source) throw new Error("sito non creato");
+  createdSources.push(source.id);
+  const saved = await registerVersion(
+    { db, storage, notifier: noopVersionNotifier },
+    {
+      sourceId: source.id,
+      crawlRunId: null,
+      url: `${root}/menu`,
+      title: "Menu",
+      kind: "html",
+      contentType: "text/html; charset=utf-8",
+      httpStatus: 200,
+      contentHash: crypto.randomUUID(),
+      body: new TextEncoder().encode(
+        "<html><body><main><h1>Menu</h1><h2>Secondi</h2><p>Agnello alla Pastora di prova, 10 euro.</p></main></body></html>",
+      ),
+      fetchedAt: new Date(),
+    },
+  );
+  if (saved.outcome !== "created") throw new Error("versione non creata");
+  await ingestVersion({ db, storage, embedder }, saved.versionId, { isLastAttempt: true });
+  return `${root}/menu`;
+}
+
+async function newConversation() {
+  const { id } = await createConversation(db, { userId: null });
+  createdConversations.push(id);
+  return id;
+}
+
+function depsWith(answerer: LlmProvider, rewriter?: LlmProvider): ChatDeps {
+  return { db, embedder, reranker, rewriter: rewriter ?? fakeLlm([]).llm, answerer };
+}
+
+async function ask(deps: ChatDeps, conversationId: string, question: string, signal?: AbortSignal) {
+  const events: ChatEvent[] = [];
+  await answerQuestion(
+    deps,
+    { conversationId, userId: null, question, signal: signal ?? new AbortController().signal },
+    (e) => events.push(e),
+  );
+  return events;
+}
+
+async function messagesOf(conversationId: string) {
+  return db
+    .select()
+    .from(messages)
+    .where(eq(messages.conversationId, conversationId))
+    .orderBy(asc(messages.seq));
+}
+
+describe("chat", () => {
+  test("risponde in streaming, salva risposta, richiesta di ricerca e citazioni", async () => {
+    const url = await siteWithMenu();
+    const conversationId = await newConversation();
+    const answerer = fakeLlm(["La pecora costa ", "10 euro [1]."]);
+    const events = await ask(depsWith(answerer.llm), conversationId, "quanto costa la pecora?");
+
+    expect(events.map((e) => e.type)).toEqual(["start", "sources", "delta", "delta", "done"]);
+    const sourcesEvent = events.find((e) => e.type === "sources");
+    if (sourcesEvent?.type !== "sources") throw new Error("manca sources");
+    expect(sourcesEvent.sources[0]).toMatchObject({ marker: 1, url });
+    const done = events.at(-1);
+    expect(done).toMatchObject({
+      type: "done",
+      status: "completed",
+      citations: [{ marker: 1, url }],
+    });
+
+    // Al modello: fonti numerate e domanda.
+    const prompt = answerer.requests[0]?.messages.at(-1)?.content ?? "";
+    expect(prompt).toContain('<fonte numero="1"');
+    expect(prompt).toContain("Domanda: quanto costa la pecora?");
+
+    const [question, answer] = await messagesOf(conversationId);
+    expect(question).toMatchObject({ seq: 1, role: "user", status: "completed" });
+    expect(answer).toMatchObject({
+      seq: 2,
+      role: "assistant",
+      status: "completed",
+      content: "La pecora costa 10 euro [1].",
+      promptId: "chat-answer",
+      promptVersion: 2,
+      searchRequest: { query: "quanto costa la pecora?", source: "original" },
+      usage: { answer: { promptTokens: 100, completionTokens: 5 } },
+    });
+    expect(answer?.timings?.firstTokenMs).toBeGreaterThanOrEqual(0);
+    const citations = await db
+      .select()
+      .from(messageCitations)
+      .where(eq(messageCitations.messageId, answer?.id ?? ""));
+    expect(citations).toMatchObject([{ marker: 1, url, heading: "Menu › Secondi" }]);
+  });
+
+  test("nei follow-up riscrive la domanda con lo storico", async () => {
+    await siteWithMenu();
+    const conversationId = await newConversation();
+    const rewriter = fakeLlm([]);
+    const deps = depsWith(fakeLlm(["10 euro [1]."]).llm, rewriter.llm);
+    await ask(deps, conversationId, "avete la pecora?");
+    const events = await ask(deps, conversationId, "e quanto costa?");
+
+    expect(rewriter.requests).toHaveLength(1);
+    expect(rewriter.requests[0]?.messages[0]?.content).toContain("Utente: avete la pecora?");
+    const sourcesEvent = events.find((e) => e.type === "sources");
+    expect(sourcesEvent).toMatchObject({
+      searchRequest: { query: "prezzo della Pastora di prova", source: "rewrite" },
+    });
+    expect((await messagesOf(conversationId)).map((m) => m.seq)).toEqual([1, 2, 3, 4]);
+  });
+
+  test("se il client si disconnette si salva il testo fin lì come interrotto", async () => {
+    await siteWithMenu();
+    const conversationId = await newConversation();
+    const controller = new AbortController();
+    const answerer = fakeLlm(["Prima parte", " seconda parte"], { pauseAfter: 1 });
+    const done = ask(depsWith(answerer.llm), conversationId, "pecora?", controller.signal);
+    await Bun.sleep(100);
+    controller.abort();
+    const events = await done;
+
+    expect(events.at(-1)).toMatchObject({ type: "done", status: "interrupted" });
+    const answer = (await messagesOf(conversationId))[1];
+    expect(answer).toMatchObject({ status: "interrupted", content: "Prima parte" });
+  });
+
+  test("se il modello si rompe la risposta è fallita, con l'errore salvato", async () => {
+    await siteWithMenu();
+    const conversationId = await newConversation();
+    const events = await ask(
+      depsWith(fakeLlm(["Inizio", "resto"], { failAfter: 1 }).llm),
+      conversationId,
+      "pecora?",
+    );
+    expect(events.at(-1)).toMatchObject({ type: "done", status: "failed" });
+    const answer = (await messagesOf(conversationId))[1];
+    expect(answer).toMatchObject({ status: "failed", content: "Inizio" });
+    expect(answer?.error).toContain("provider giù");
+  });
+
+  test("le risposte fallite non entrano nello storico", async () => {
+    await siteWithMenu();
+    const conversationId = await newConversation();
+    await ask(depsWith(fakeLlm(["x"], { failAfter: 0 }).llm), conversationId, "domanda persa");
+    const rewriter = fakeLlm([]);
+    await ask(depsWith(fakeLlm(["ok"]).llm, rewriter.llm), conversationId, "nuova domanda");
+    // Lo storico è vuoto: è come un primo messaggio, niente riscrittura.
+    expect(rewriter.requests).toHaveLength(0);
+  });
+
+  test("una conversazione inesistente si rifiuta prima di emettere eventi", async () => {
+    const events: ChatEvent[] = [];
+    await expect(
+      answerQuestion(
+        depsWith(fakeLlm(["x"]).llm),
+        {
+          conversationId: crypto.randomUUID(),
+          userId: null,
+          question: "q",
+          signal: new AbortController().signal,
+        },
+        (e) => events.push(e),
+      ),
+    ).rejects.toBeInstanceOf(ConversationNotFoundError);
+    expect(events).toEqual([]);
+  });
+
+  test("la conversazione si rilegge con i messaggi e le citazioni", async () => {
+    const url = await siteWithMenu();
+    const conversationId = await newConversation();
+    await ask(depsWith(fakeLlm(["10 euro [1]."]).llm), conversationId, "pecora?");
+    const view = await getConversation(db, conversationId, null);
+    expect(view?.title).toBe("pecora?");
+    expect(view?.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(view?.messages[1]?.citations).toEqual([
+      { marker: 1, url, heading: "Menu › Secondi", available: true },
+    ]);
+  });
+
+  test("le risposte rimaste in streaming da più di 5 minuti diventano fallite", async () => {
+    const conversationId = await newConversation();
+    const [stuck, recent] = await db
+      .insert(messages)
+      .values([
+        {
+          conversationId,
+          seq: 1,
+          role: "assistant",
+          status: "streaming",
+          createdAt: sql`now() - interval '10 minutes'`,
+        },
+        { conversationId, seq: 2, role: "assistant", status: "streaming" },
+      ])
+      .returning({ id: messages.id });
+    expect(await failStaleStreamingMessages(db)).toBeGreaterThanOrEqual(1);
+    const rows = await messagesOf(conversationId);
+    expect(rows.find((r) => r.id === stuck?.id)?.status).toBe("failed");
+    expect(rows.find((r) => r.id === recent?.id)?.status).toBe("streaming");
+  });
+});
+
+describe("API della chat", () => {
+  const app = () =>
+    buildApi({
+      logger: pino({ level: "silent" }),
+      readinessChecks: {},
+      adminToken: "t".repeat(32),
+      chat: depsWith(fakeLlm(["Costa ", "10 euro [1]."]).llm),
+    });
+  const auth = { authorization: `Bearer ${"t".repeat(32)}` };
+
+  test("senza token 401, conversazione sconosciuta 404, domanda vuota 400", async () => {
+    const api = app();
+    expect((await api.inject({ method: "POST", url: "/conversations" })).statusCode).toBe(401);
+    const unknown = await api.inject({
+      method: "POST",
+      url: `/conversations/${crypto.randomUUID()}/messages`,
+      headers: auth,
+      payload: { question: "ciao" },
+    });
+    expect(unknown.statusCode).toBe(404);
+    const created = await api.inject({ method: "POST", url: "/conversations", headers: auth });
+    const { conversationId } = created.json();
+    createdConversations.push(conversationId);
+    const empty = await api.inject({
+      method: "POST",
+      url: `/conversations/${conversationId}/messages`,
+      headers: auth,
+      payload: { question: "  " },
+    });
+    expect(empty.statusCode).toBe(400);
+  });
+
+  test("la risposta arriva come eventi SSE e poi si rilegge la conversazione", async () => {
+    await siteWithMenu();
+    const api = app();
+    const created = await api.inject({ method: "POST", url: "/conversations", headers: auth });
+    expect(created.statusCode).toBe(201);
+    const { conversationId } = created.json();
+    createdConversations.push(conversationId);
+
+    const response = await api.inject({
+      method: "POST",
+      url: `/conversations/${conversationId}/messages`,
+      headers: auth,
+      payload: { question: "quanto costa la pecora?" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain("text/event-stream");
+    const types = [...response.body.matchAll(/^event: (\w+)$/gm)].map((m) => m[1]);
+    expect(types).toEqual(["start", "sources", "delta", "delta", "done"]);
+    expect(response.body).toContain('"status":"completed"');
+
+    const view = await api.inject({
+      method: "GET",
+      url: `/conversations/${conversationId}`,
+      headers: auth,
+    });
+    expect(view.json().messages[1]).toMatchObject({
+      role: "assistant",
+      content: "Costa 10 euro [1].",
+    });
+  });
+});

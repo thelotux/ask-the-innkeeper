@@ -1,3 +1,6 @@
+import { createOpenRouterEmbeddings, loadAiEnv } from "@platform/ai/embeddings";
+import { createOpenRouterLlm } from "@platform/ai/llm";
+import { createOpenRouterRerank } from "@platform/ai/rerank";
 import { loadEnv } from "@platform/config/env";
 import { createDatabase } from "@platform/db/client";
 import { createLogger } from "@platform/observability/logger";
@@ -17,6 +20,28 @@ const redis = createRedis(env.REDIS_URL, logger);
 // Le code servono all'API per accodare i crawl e per la dashboard.
 const queues = createQueues(redis);
 
+// La chat c'è solo con la chiave di OpenRouter: senza, l'API parte lo stesso, senza chat.
+const chat = (() => {
+  if (!process.env.OPENROUTER_API_KEY) {
+    logger.warn("OPENROUTER_API_KEY assente: rotte della chat non montate");
+    return undefined;
+  }
+  const ai = loadAiEnv();
+  const common = { apiKey: ai.OPENROUTER_API_KEY, baseUrl: ai.OPENROUTER_BASE_URL };
+  return {
+    db: database.db,
+    embedder: createOpenRouterEmbeddings({
+      ...common,
+      model: ai.EMBEDDING_MODEL,
+      dimension: ai.EMBEDDING_DIMENSION,
+    }),
+    reranker: createOpenRouterRerank({ ...common, model: ai.RERANK_MODEL }),
+    rewriter: createOpenRouterLlm({ ...common, model: ai.REWRITE_MODEL }),
+    answerer: createOpenRouterLlm({ ...common, model: ai.ANSWER_MODEL }),
+    onWarning: (message: string, error: unknown) => logger.warn({ err: error }, message),
+  };
+})();
+
 const app = buildApi({
   logger,
   readinessChecks: {
@@ -24,6 +49,7 @@ const app = buildApi({
     redis: () => pingRedis(redis),
   },
   ...(env.ADMIN_API_TOKEN ? { adminToken: env.ADMIN_API_TOKEN } : {}),
+  ...(chat ? { chat } : {}),
   sources: {
     db: database.db,
     queue: crawlQueueOf(queues),

@@ -19,6 +19,10 @@ const aiEnvSchema = z.object({
   EMBEDDING_MODEL: z.string().min(1).default("openai/text-embedding-3-small"),
   EMBEDDING_DIMENSION: z.coerce.number().int().positive().default(1536),
   RERANK_MODEL: z.string().min(1).default("cohere/rerank-5-pro"),
+  /** Modello che riscrive la domanda in una richiesta di ricerca (M5). */
+  REWRITE_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
+  /** Modello che risponde in chat (M5). */
+  ANSWER_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
 });
 
 export type AiEnv = z.infer<typeof aiEnvSchema>;

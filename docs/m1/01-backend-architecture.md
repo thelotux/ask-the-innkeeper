@@ -193,7 +193,18 @@ Un solo modulo, organizzato in due sottocartelle:
 - `conversations/`: CRUD di conversazioni e messaggi, storico.
 - `orchestration/`: riceve la domanda, chiama il retrieval, costruisce contesto e prompt, fa lo streaming SSE dall'LLM, estrae le citazioni e salva la risposta.
 - **Possiede:** conversations, messages, message_citations.
-- **Prompt:** template versionati nel repository. Ogni messaggio registra l'id e la versione del prompt usato.
+- **Prompt:** template versionati nel repository (`chat/domain/prompts.ts`). Ogni messaggio registra l'id e la versione del prompt usato.
+- **Rotte (M5):** `POST /conversations`, `GET /conversations/:id`, `POST /conversations/:id/messages` (risposta in SSE). Fino a M6 servono il token admin temporaneo e `conversations.user_id` resta vuoto: ogni domanda costa chiamate a pagamento, quindi la chat non può essere aperta a chiunque.
+- **Come risponde a una domanda:**
+  1. salva la domanda e la risposta vuota in `streaming` (seq consecutivi, lock sulla conversazione);
+  2. **riscrittura** (solo dal secondo messaggio): il modello trasforma l'ultima domanda e gli ultimi 6 messaggi in `{query, keywords, properNouns}` con output strutturato. Budget 2,5 s; se sfora o fallisce si cerca con la domanda più l'ultima domanda dell'utente (ripiego). Le risposte fallite o interrotte non entrano nello storico;
+  3. **ricerca** ibrida + rerank: vettori e reranker su `query`, ricerca testuale su query + parole chiave + nomi propri;
+  4. **risposta** in streaming: storico recente + messaggio con le fonti numerate `[1]…[n]` (ristorante, URL, intestazione, testo) e la domanda. Il prompt chiede di rispondere solo dalle fonti, citarle per numero e dire quando non bastano. Se la ricerca non trova niente, il modello riceve "Fonti: nessuna";
+  5. **salvataggio** a fine risposta, in una transazione: testo, stato, richiesta di ricerca, prompt, modelli, token, tempi di ogni passo e citazioni. Si salvano solo i marker davvero presenti nel testo e compresi tra 1 e n; URL e intestazione si copiano, così la citazione resta leggibile anche dopo che il chunk sparisce (`chunk_id` diventa null).
+- **Eventi SSE:** `start` (id dei messaggi) → `sources` (richiesta di ricerca e fonti numerate) → `delta` (pezzi di testo) → `done` (stato, citazioni usate, tempi).
+- **Errori:** client disconnesso → la generazione si annulla e si salva il testo fin lì come `interrupted`; errore del modello → `failed` con l'errore salvato; crash dell'API → la riconciliazione (ogni 5 minuti) segna `failed` le risposte ferme in `streaming` da più di 5 minuti.
+- **Modelli:** `anthropic/claude-haiku-5.5` sia per la riscrittura sia per la risposta (`REWRITE_MODEL`, `ANSWER_MODEL` nel `.env`), via OpenRouter con `data_collection: deny`.
+- **Tempi misurati (2026-12-18, trattoria):** primo token in ~2,3 s alla prima domanda, ~3,4–3,8 s nei follow-up. Pesano la riscrittura strutturata (~1,2–2 s, contro ~0,5 s di una risposta semplice dello stesso modello) e l'embedding della domanda (~0,5–0,9 s). Il budget di 3 s al primo token si rispetta solo alla prima domanda: da rivedere in M7.
 
 ## 4. Regole del codebase
 
@@ -263,6 +274,8 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 | Chunk | uno per sezione, diviso oltre ~400 token, nessuna sovrapposizione | Una domanda come "che antipasti avete?" trova la portata intera in un chunk |
 | Modello di embedding | `openai/text-embedding-3-small` via OpenRouter, 1536 dimensioni | Scelta dell'utente: economico, multilingue, sotto il limite di 2000 dimensioni dell'indice HNSW |
 | Ricerca | ibrida (vettori + testo in OR) con RRF, poi rerank `cohere/rerank-5-pro` | Sul set di valutazione è la variante migliore; il testo recupera i nomi precisi ("vini"), il reranker sistema l'ordine |
+| Modelli della chat | `anthropic/claude-haiku-5.5` per riscrittura e risposta, configurabili | Scelta dell'utente: economico e veloce; si può passare a un modello più forte per la risposta cambiando `ANSWER_MODEL` |
+| Storico nella chat | ultimi 6 messaggi completati; nessun chunk delle risposte precedenti | Il follow-up è coperto dalla riscrittura, che rifà la ricerca; ripassare i vecchi chunk allungherebbe il prompt a ogni turno |
 | Chat e conversazioni | un modulo, due sottocartelle | Nessun altro consumatore oggi (YAGNI); il taglio resta facile |
 | Nuova versione → ingestion | file nello storage, transazione con la versione, accodamento dopo il commit; riconciliazione periodica degli stati bloccati | Meno pezzi dell'outbox e copre più guasti; recupero in minuti, accettabile per una guida aggiornata settimanalmente |
 | Cambio modello di embedding | nuovo indice in staging, switch atomico del puntatore all'indice attivo | Niente downtime, niente stati misti, rollback immediato |

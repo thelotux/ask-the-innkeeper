@@ -31,6 +31,11 @@ export interface SearchOptions {
   /** Limita la ricerca a questi siti. */
   sourceIds?: readonly string[];
   strategy?: SearchStrategy;
+  /**
+   * Testo per la ricerca testuale, se diverso dalla domanda: la chat ci aggiunge parole chiave
+   * e nomi propri della riscrittura. Vettori e reranker usano sempre `query`.
+   */
+  sparseQuery?: string;
 }
 
 export const SEARCH_DEFAULTS = {
@@ -117,7 +122,11 @@ export async function search(
         dense = await denseSearch(tx, { vector, limit, sourceIds: options.sourceIds });
       }
       const sparse = useSparse
-        ? await sparseSearch(tx, { query, limit, sourceIds: options.sourceIds })
+        ? await sparseSearch(tx, {
+            query: options.sparseQuery ?? query,
+            limit,
+            sourceIds: options.sourceIds,
+          })
         : [];
       const ids = [...new Set([...dense, ...sparse])];
       return { dense, sparse, details: await chunkDetails(tx, ids) };

@@ -64,6 +64,13 @@
       "when": 1797547541641,
       "tag": "0008_chunks_and_embeddings",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797550006040,
+      "tag": "0009_chat",
+      "breakpoints": true
     }
   ]
 }

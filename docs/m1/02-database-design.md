@@ -66,8 +66,8 @@ erDiagram
 | Entità | Attributi chiave | Note |
 |---|---|---|
 | **Conversation** | id, user_id, title, deleted_at | |
-| **Message** | id, conversation_id, seq, role, content, status, search_request (nullable), prompt_id, prompt_version, models, usage (token), timings | Unico `(conversation_id, seq)`. Ruoli `user`, `assistant`, `system`. Stati `streaming`, `completed`, `interrupted`, `failed`. `search_request` è l'output del sub-agente di riscrittura (query, keywords, properNouns). `models` registra sia il modello di riscrittura sia quello di risposta. `timings` sono i millisecondi di ogni passo fino al primo token (vedi Task 3) |
-| **MessageCitation** | id, message_id, chunk_id (nullable), marker, url, score | `marker` è il riferimento nel testo (`[1]`). `url` è copiato al momento della risposta. Se il chunk viene eliminato, `chunk_id` diventa null e la citazione mostra "fonte non più disponibile" |
+| **Message** | id, conversation_id, seq, role, content, status, search_request (nullable), prompt_id, prompt_version, models, usage (token), timings, error, completed_at | Unico `(conversation_id, seq)`. Ruoli `user`, `assistant` (`system` tolto in M5: il prompt di sistema è nel codice, versionato). `error` spiega i `failed`. Indice parziale sui messaggi `streaming` per la riconciliazione. Stati `streaming`, `completed`, `interrupted`, `failed`. `search_request` è l'output del sub-agente di riscrittura (query, keywords, properNouns). `models` registra sia il modello di riscrittura sia quello di risposta. `timings` sono i millisecondi di ogni passo fino al primo token (vedi Task 3) |
+| **MessageCitation** | id, message_id, chunk_id (nullable), marker, url, heading, score | Unico `(message_id, marker)`. `marker` è il riferimento nel testo (`[1]`). `url` e `heading` sono copiati al momento della risposta. Se il chunk viene eliminato, `chunk_id` diventa null e la citazione mostra "fonte non più disponibile" |
 
 ### `platform`
 
