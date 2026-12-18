@@ -23,6 +23,8 @@ const aiEnvSchema = z.object({
   REWRITE_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
   /** Modello che risponde in chat (M5). */
   ANSWER_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
+  /** Modello che trascrive i PDF (menu) in Markdown nell'ingestion. */
+  PDF_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
 });
 
 export type AiEnv = z.infer<typeof aiEnvSchema>;

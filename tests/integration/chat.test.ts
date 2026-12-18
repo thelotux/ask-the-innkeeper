@@ -135,7 +135,21 @@ async function siteWithMenu() {
     },
   );
   if (saved.outcome !== "created") throw new Error("versione non creata");
-  await ingestVersion({ db, storage, embedder }, saved.versionId, { isLastAttempt: true });
+  await ingestVersion(
+    {
+      db,
+      storage,
+      embedder,
+      pdfReader: {
+        model: "lettore-finto",
+        read: async () => {
+          throw new Error("nessun PDF in questo test");
+        },
+      },
+    },
+    saved.versionId,
+    { isLastAttempt: true },
+  );
   return `${root}/menu`;
 }
 

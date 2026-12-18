@@ -1,4 +1,5 @@
 import { createOpenRouterEmbeddings, loadAiEnv } from "@platform/ai/embeddings";
+import { createOpenRouterPdfReader } from "@platform/ai/pdf-reader";
 import { loadEnv } from "@platform/config/env";
 import { createDatabase } from "@platform/db/client";
 import { createLogger } from "@platform/observability/logger";
@@ -32,6 +33,12 @@ const embedder = createOpenRouterEmbeddings({
   baseUrl: aiEnv.OPENROUTER_BASE_URL,
   model: aiEnv.EMBEDDING_MODEL,
   dimension: aiEnv.EMBEDDING_DIMENSION,
+});
+// Ogni PDF trovato dal crawler si trascrive con il modello (vedi ingestion/pdf-transcription).
+const pdfReader = createOpenRouterPdfReader({
+  apiKey: aiEnv.OPENROUTER_API_KEY,
+  baseUrl: aiEnv.OPENROUTER_BASE_URL,
+  model: aiEnv.PDF_MODEL,
 });
 const logger = createLogger({ name: "worker", level: env.LOG_LEVEL });
 
@@ -79,6 +86,7 @@ const ingestionWorker = createIngestionWorker({
   db: database.db,
   storage,
   embedder,
+  pdfReader,
 });
 
 await upsertMaintenanceSchedules(queues);

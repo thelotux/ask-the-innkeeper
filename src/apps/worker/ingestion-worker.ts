@@ -22,7 +22,13 @@ export function createIngestionWorker(deps: IngestionWorkerDeps): Worker<Ingesti
       const log = deps.logger.child({ versionId, attempt: job.attemptsMade + 1 });
 
       const result = await ingestVersion(
-        { db: deps.db, storage: deps.storage, embedder: deps.embedder },
+        {
+          db: deps.db,
+          storage: deps.storage,
+          embedder: deps.embedder,
+          pdfReader: deps.pdfReader,
+          log,
+        },
         versionId,
         { isLastAttempt },
       );

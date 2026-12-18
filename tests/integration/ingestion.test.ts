@@ -16,6 +16,7 @@ import { ingestVersion } from "@modules/ingestion";
 import { chunkEmbeddings, chunks } from "@modules/ingestion/infra/schema";
 import { sources } from "@modules/sources/infra/schema";
 import type { EmbeddingProvider } from "@platform/ai/embeddings";
+import type { PdfReader, PdfReadRequest } from "@platform/ai/pdf-reader";
 import { loadEnv } from "@platform/config/env";
 import { createDatabase } from "@platform/db/client";
 import {
@@ -65,7 +66,25 @@ function fakeEmbedder(calls: string[][] = []): EmbeddingProvider {
   };
 }
 
-const deps = () => ({ db, storage, embedder: fakeEmbedder() });
+/** Un lettore di PDF finto: restituisce il Markdown dato e registra le richieste. */
+function fakePdfReader(markdown: string, requests: PdfReadRequest[] = []): PdfReader {
+  return {
+    model: "lettore-finto",
+    read: async (request) => {
+      requests.push(request);
+      return { text: markdown };
+    },
+  };
+}
+
+const unusedPdfReader: PdfReader = {
+  model: "lettore-finto",
+  read: async () => {
+    throw new Error("nessun PDF in questo test");
+  },
+};
+
+const deps = () => ({ db, storage, embedder: fakeEmbedder(), pdfReader: unusedPdfReader });
 
 async function chunksOf(versionId: string) {
   return db.select().from(chunks).where(eq(chunks.versionId, versionId)).orderBy(chunks.ordinal);
@@ -143,11 +162,81 @@ async function cleanTextOf(versionId: string) {
 const MENU =
   "<html><body><nav>Home Menu</nav><main><h1>Menu</h1><p>Carbonara 12 €</p></main><footer>Tel. 0871 000000</footer></body></html>";
 
+/** Un sito con un PDF scaricato. Il corpo non è un PDF vero: il lettore è finto. */
+async function fetchedPdf(path = "/wp-content/uploads/2025/03/Carta%20menu.pdf") {
+  const root = host();
+  const [source] = await db
+    .insert(sources)
+    .values({ restaurantName: "Prova", rootUrl: `${root}/` })
+    .returning({ id: sources.id });
+  if (!source) throw new Error("sito non creato");
+  createdSources.push(source.id);
+  const saved = await registerVersion(
+    { db, storage, notifier: noopVersionNotifier },
+    {
+      sourceId: source.id,
+      crawlRunId: null,
+      url: `${root}${path}`,
+      title: null,
+      kind: "pdf",
+      contentType: "application/pdf",
+      httpStatus: 200,
+      contentHash: crypto.randomUUID(),
+      body: new TextEncoder().encode("%PDF-1.4 finto"),
+      fetchedAt: new Date(),
+    },
+  );
+  if (saved.outcome !== "created") throw new Error("versione non creata");
+  return saved.versionId;
+}
+
+describe("ingestion dei PDF", () => {
+  test("ogni PDF si trascrive con il modello: sezioni e piatti diventano chunk", async () => {
+    const versionId = await fetchedPdf();
+    const requests: PdfReadRequest[] = [];
+    const reader = fakePdfReader(
+      "```markdown\n# Menu\n\n## Il buon inizio (antipasti)\n\n- **Pallotte cac e ov** — 7,00 € — Palline di pane e formaggio in salsa di pomodoro, preparate ogni mattina in cucina con la ricetta di casa.\n- **Scamorza al forno** — 11,00 € — Servita con miele di acacia, noci tostate e fette di pane casereccio.\n\n## I dolci\n\n- **Tiramisù** — 6,00 € — Con mascarpone fresco e cacao amaro, servito in bicchiere.\n```",
+      requests,
+    );
+    const result = await ingestVersion({ ...deps(), pdfReader: reader }, versionId, {
+      isLastAttempt: false,
+    });
+
+    expect(result.outcome).toBe("active");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.filename).toBe("Carta menu.pdf");
+    expect(new TextDecoder().decode(requests[0]?.pdf)).toBe("%PDF-1.4 finto");
+    // Il blocco ```markdown si toglie; il Markdown pulito si salva accanto al PDF.
+    expect(await cleanTextOf(versionId)).toStartWith("# Menu\n\n## Il buon inizio (antipasti)");
+    const saved = await chunksOf(versionId);
+    // La sezione dei dolci è corta: si unisce alla precedente e tiene il suo titolo.
+    expect(saved.map((c) => c.heading)).toEqual(["Menu › Il buon inizio (antipasti)"]);
+    expect(saved[0]?.content).toContain("**I dolci**");
+    expect(saved[0]?.content).toContain("**Pallotte cac e ov** — 7,00 €");
+    expect(saved[0]?.contextHeader).toBe("Prova · Menu › Il buon inizio (antipasti)");
+  });
+
+  test("se il modello fallisce non si ripiega sul testo grezzo: all'ultimo tentativo la versione fallisce", async () => {
+    const versionId = await fetchedPdf();
+    const failing: PdfReader = {
+      model: "lettore-finto",
+      read: async () => {
+        throw new Error("HTTP 502");
+      },
+    };
+    await expect(
+      ingestVersion({ ...deps(), pdfReader: failing }, versionId, { isLastAttempt: true }),
+    ).rejects.toThrow("HTTP 502");
+    expect(await versionOf(versionId)).toMatchObject({ status: "failed" });
+    expect(await chunksOf(versionId)).toEqual([]);
+  });
+});
+
 describe("ingestion di una versione", () => {
   test("pulisce la pagina, salva chunk e vettori e attiva la versione", async () => {
     const versionId = await fetchedPage(MENU);
     const calls: string[][] = [];
-    const result = await ingestVersion({ db, storage, embedder: fakeEmbedder(calls) }, versionId, {
+    const result = await ingestVersion({ ...deps(), embedder: fakeEmbedder(calls) }, versionId, {
       isLastAttempt: false,
     });
 
@@ -207,7 +296,7 @@ describe("ingestion di una versione", () => {
       },
     };
     await expect(
-      ingestVersion({ db, storage, embedder: failing }, versionId, { isLastAttempt: false }),
+      ingestVersion({ ...deps(), embedder: failing }, versionId, { isLastAttempt: false }),
     ).rejects.toThrow("OpenRouter");
     expect((await versionOf(versionId))?.status).toBe("processing");
     expect(await chunksOf(versionId)).toHaveLength(0);

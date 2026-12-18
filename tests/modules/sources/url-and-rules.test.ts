@@ -41,6 +41,8 @@ describe("regole di crawl", () => {
     ["https://x.it/en/news", "excluded"],
     ["https://x.it/category/eventi/", "excluded"],
     ["https://x.it/2024/05/titolo", "excluded"],
+    ["https://x.it/it/2024/05/titolo", "excluded"],
+    ["https://x.it/wp-content/uploads/2025/03/Carta-menu.pdf", null],
     ["https://x.it/page/2", "excluded"],
     ["https://x.it/foto/sala.jpg", "extension"],
   ])("%s → %p", (url, expected) => {

@@ -10,6 +10,7 @@ import { ingestVersion } from "@modules/ingestion";
 import { EmbeddingModelMismatchError, search } from "@modules/retrieval";
 import { sources } from "@modules/sources/infra/schema";
 import type { EmbeddingProvider } from "@platform/ai/embeddings";
+import type { PdfReader } from "@platform/ai/pdf-reader";
 import type { RerankProvider } from "@platform/ai/rerank";
 import { loadEnv } from "@platform/config/env";
 import { createDatabase } from "@platform/db/client";
@@ -93,9 +94,13 @@ async function siteWith(pages: Record<string, string>, name = "Osteria di prova"
       },
     );
     if (saved.outcome !== "created") throw new Error("versione non creata");
-    const result = await ingestVersion({ db, storage, embedder }, saved.versionId, {
-      isLastAttempt: true,
-    });
+    const result = await ingestVersion(
+      { db, storage, embedder, pdfReader: noPdfReader },
+      saved.versionId,
+      {
+        isLastAttempt: true,
+      },
+    );
     if (result.outcome !== "active") throw new Error(`ingestion: ${result.outcome}`);
   }
   return source.id;
@@ -105,6 +110,13 @@ const MENU = `<h1>Menu</h1>
 <h2>Vini</h2><p>Montepulciano d'Abruzzo rosso 18 euro. Trebbiano bianco 16 euro.</p>
 <h2>Antipasti</h2><p>Pizza fritta con ventricina 4 euro. Arrosticini di pecora 1 euro al pezzo.</p>`;
 const OLIO = "<h1>Olio</h1><p>Olio extravergine di oliva in bottiglia, etichetta verde, Chieti.</p>";
+
+const noPdfReader: PdfReader = {
+  model: "lettore-finto",
+  read: async () => {
+    throw new Error("nessun PDF in questo test");
+  },
+};
 
 describe("ricerca ibrida", () => {
   test("trova il chunk giusto con vettori e testo, e dice da dove arriva", async () => {
@@ -172,7 +184,9 @@ describe("ricerca ibrida", () => {
       },
     );
     if (saved.outcome !== "created") throw new Error("versione non creata");
-    await ingestVersion({ db, storage, embedder }, saved.versionId, { isLastAttempt: true });
+    await ingestVersion({ db, storage, embedder, pdfReader: noPdfReader }, saved.versionId, {
+      isLastAttempt: true,
+    });
 
     const result = await search({ db, embedder }, "pizza fritta", {
       sourceIds: [sourceId],

@@ -8,12 +8,18 @@ import {
 } from "@modules/documents";
 import { getSourceProfile } from "@modules/sources";
 import type { EmbeddingProvider } from "@platform/ai/embeddings";
+import type { PdfReader } from "@platform/ai/pdf-reader";
 import type { Db } from "@platform/db/client";
 import type { FileStorage } from "@platform/storage/file-storage";
 import { eq } from "drizzle-orm";
 import { chunkMarkdown, contextHeaderOf } from "../domain/chunk-markdown";
 import { htmlToMarkdown } from "../domain/html-to-markdown";
-import { pdfToMarkdown } from "../domain/pdf-to-markdown";
+import { pdfTextLayer } from "../domain/pdf-to-markdown";
+import {
+  PDF_TRANSCRIPTION_PROMPT,
+  pricesMissingFromText,
+  unwrapMarkdown,
+} from "../domain/pdf-transcription";
 import { chunkEmbeddings, chunks } from "../infra/schema";
 import { resolveActiveIndex } from "./embedding-index";
 
@@ -21,7 +27,17 @@ export interface IngestionDeps {
   db: Db;
   storage: FileStorage;
   embedder: EmbeddingProvider;
+  /** Trascrive i PDF in Markdown: ogni PDF passa dal modello. */
+  pdfReader: PdfReader;
+  /** Dove registrare trascrizioni e avvisi (il logger del worker). */
+  log?: {
+    info: (details: object, message: string) => void;
+    warn: (details: object, message: string) => void;
+  };
 }
+
+/** Tetto di token per la trascrizione di un PDF: un menu di 12 pagine ne usa ~7.000. */
+const PDF_MAX_TOKENS = 32_000;
 
 export type IngestVersionResult =
   | { outcome: "skipped"; reason: string }
@@ -34,6 +50,40 @@ const shorten = (text: string) => (text.length > 2000 ? `${text.slice(0, 2000)}â
 function isHomepage(url: string, rootUrl: string): boolean {
   const path = (u: string) => new URL(u).pathname.replace(/\/+$/, "");
   return path(url) === path(rootUrl);
+}
+
+/**
+ * Un PDF in Markdown, letto dal modello. Un errore del modello si rilancia: il job ritenta e
+ * all'ultimo tentativo la versione diventa `failed` (niente ripiego sul testo grezzo, che
+ * abbinerebbe prezzi sbagliati ai piatti). I prezzi che non tornano col testo del PDF sono
+ * solo un avviso.
+ */
+async function transcribePdf(deps: IngestionDeps, url: string, body: Uint8Array): Promise<string> {
+  const filename = decodeURIComponent(new URL(url).pathname.split("/").pop() || "documento.pdf");
+  const { text, usage } = await deps.pdfReader.read({
+    instructions: PDF_TRANSCRIPTION_PROMPT.instructions,
+    pdf: body,
+    filename,
+    maxTokens: PDF_MAX_TOKENS,
+  });
+  const markdown = unwrapMarkdown(text);
+  const missing = pricesMissingFromText(markdown, await pdfTextLayer(body).catch(() => ""));
+  if (missing.length > 0) {
+    deps.log?.warn(
+      { url, prices: missing },
+      "prezzi trascritti che non compaiono nel testo del PDF",
+    );
+  }
+  deps.log?.info(
+    {
+      url,
+      model: deps.pdfReader.model,
+      prompt: `${PDF_TRANSCRIPTION_PROMPT.id}@${PDF_TRANSCRIPTION_PROMPT.version}`,
+      ...(usage ? { usage } : {}),
+    },
+    "PDF trascritto",
+  );
+  return markdown;
 }
 
 /**
@@ -64,7 +114,7 @@ export async function ingestVersion(
 
     const body = await deps.storage.get(version.storageKey);
     const markdown = version.contentType.includes("pdf")
-      ? await pdfToMarkdown(body)
+      ? await transcribePdf(deps, version.url, body)
       : htmlToMarkdown(new TextDecoder().decode(body), {
           isHomepage: isHomepage(version.url, source.rootUrl),
         });

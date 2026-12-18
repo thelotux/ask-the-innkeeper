@@ -9,8 +9,9 @@ export const DEFAULT_EXCLUDE_PATTERNS: readonly string[] = [
   // archivi dei CMS
   "/(tag|tags|category|categoria|categorie|author|autore)/",
   "/page/\\d+(/|$)",
-  // date nel percorso, tipiche degli articoli: /2024/05/...
-  "/(19|20)\\d{2}/\\d{1,2}(/|$)",
+  // date nel percorso, tipiche degli articoli: /2024/05/... Non negli upload di WordPress
+  // (/wp-content/uploads/2025/03/menu.pdf): lì l'anno e il mese sono la cartella del file.
+  "^(?!/wp-content/uploads/).*/(19|20)\\d{2}/\\d{1,2}(/|$)",
   // aree tecniche o di commercio elettronico
   "/(wp-admin|wp-json|wp-login\\.php|feed|cart|carrello|checkout|account|login)(/|$)",
 ];

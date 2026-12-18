@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { htmlToMarkdown, pdfToMarkdown } from "@modules/ingestion";
+import { htmlToMarkdown, pdfTextLayer } from "@modules/ingestion";
 
 const page = (body: string) =>
   `<!doctype html><html><head><title>Titolo della scheda</title><style>p{}</style></head><body>${body}</body></html>`;
@@ -95,9 +95,9 @@ function tinyPdf(text: string): Uint8Array {
   return new TextEncoder().encode(pdf);
 }
 
-describe("pdfToMarkdown", () => {
+describe("pdfTextLayer", () => {
   test("estrae il testo di un PDF", async () => {
-    expect(await pdfToMarkdown(tinyPdf("Menu del giorno: carbonara 12 euro"))).toBe(
+    expect(await pdfTextLayer(tinyPdf("Menu del giorno: carbonara 12 euro"))).toBe(
       "Menu del giorno: carbonara 12 euro",
     );
   });

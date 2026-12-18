@@ -20,4 +20,9 @@ export {
   shortPageTitle,
 } from "./domain/chunk-markdown";
 export { type HtmlToMarkdownOptions, htmlToMarkdown } from "./domain/html-to-markdown";
-export { pdfToMarkdown } from "./domain/pdf-to-markdown";
+export { pdfTextLayer } from "./domain/pdf-to-markdown";
+export {
+  PDF_TRANSCRIPTION_PROMPT,
+  pricesMissingFromText,
+  unwrapMarkdown,
+} from "./domain/pdf-transcription";

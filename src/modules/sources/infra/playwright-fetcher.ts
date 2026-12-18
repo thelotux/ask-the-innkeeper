@@ -19,7 +19,7 @@ const isPdfUrl = (url: string) => new URL(url).pathname.toLowerCase().endsWith("
 /**
  * Scarica le pagine con un browser vero (Chromium headless), così anche i siti costruiti
  * in JavaScript (Wix, Squarespace, …) restituiscono il contenuto visibile.
- * I PDF si scaricano con le API di rete del browser: Chromium headless non li apre come pagine.
+ * I PDF si scaricano con `fetch`: Chromium headless non li apre come pagine.
  */
 export async function createPlaywrightFetcher(
   options: PlaywrightFetcherOptions,
@@ -42,22 +42,25 @@ export async function createPlaywrightFetcher(
   );
 
   async function fetchBinary(url: string): Promise<FetchedPage> {
-    const response = await context.request.get(url, {
-      timeout: navigationTimeoutMs,
-      maxRedirects: 5,
+    // `fetch` standard e non `context.request`: il client HTTP di Playwright sotto Bun non
+    // riesce a connettersi ai siti con un nome a dominio (ECONNREFUSED anche su example.com).
+    const response = await fetch(url, {
+      headers: { "user-agent": options.userAgent, accept: "*/*" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(navigationTimeoutMs),
     });
-    const body = await response.body();
-    const contentType = response.headers()["content-type"] ?? "";
+    const body = await readLimited(response, maxBytes);
+    const contentType = response.headers.get("content-type") ?? "";
     const looksLikePdf =
-      contentType.includes("application/pdf") || body.subarray(0, 5).toString() === "%PDF-";
-    const tooLarge = body.length > maxBytes;
+      contentType.includes("application/pdf") ||
+      (body !== null && new TextDecoder().decode(body.subarray(0, 5)) === "%PDF-");
     return {
       requestedUrl: url,
-      finalUrl: response.url(),
-      status: response.status(),
+      finalUrl: response.url || url,
+      status: response.status,
       contentType: looksLikePdf ? "application/pdf" : contentType,
-      kind: looksLikePdf && !tooLarge ? "pdf" : "other",
-      body: tooLarge ? new Uint8Array() : new Uint8Array(body),
+      kind: looksLikePdf && body !== null ? "pdf" : "other",
+      body: body ?? new Uint8Array(),
       text: null,
       title: null,
       links: [],
@@ -124,4 +127,31 @@ export async function createPlaywrightFetcher(
       await browser.close();
     },
   };
+}
+
+/** Il corpo della risposta, o null se supera `maxBytes` (si smette di leggere subito). */
+async function readLimited(response: Response, maxBytes: number): Promise<Uint8Array | null> {
+  const declared = Number(response.headers.get("content-length") ?? "0");
+  if (declared > maxBytes) {
+    await response.body?.cancel();
+    return null;
+  }
+  if (!response.body) return new Uint8Array();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of response.body) {
+    size += part.byteLength;
+    if (size > maxBytes) {
+      await response.body.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(part);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) {
+    body.set(part, offset);
+    offset += part.byteLength;
+  }
+  return body;
 }
