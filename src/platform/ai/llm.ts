@@ -20,6 +20,11 @@ export interface LlmRequest {
   messages: readonly LlmMessage[];
   maxTokens: number;
   temperature?: number;
+  /**
+   * `false` spegne il ragionamento interno del modello. Haiku 5.5 via OpenRouter ragiona per
+   * default: i token di ragionamento contano in `maxTokens` e ritardano il primo token.
+   */
+  reasoning?: boolean;
   /** Interrompe la richiesta (client disconnesso, budget scaduto). */
   signal?: AbortSignal;
 }
@@ -97,6 +102,7 @@ export function createOpenRouterLlm(options: OpenRouterLlmOptions): LlmProvider 
         model: options.model,
         max_tokens: request.maxTokens,
         ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+        ...(request.reasoning === false ? { reasoning: { enabled: false } } : {}),
         messages: [{ role: "system", content: request.system }, ...request.messages],
         provider: { data_collection: "deny" },
         ...extra,

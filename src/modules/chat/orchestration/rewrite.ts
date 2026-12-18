@@ -43,6 +43,7 @@ export async function buildSearchRequest(
       system: REWRITE_PROMPT.system,
       messages: [{ role: "user", content: rewriteUserMessage(input.history, input.question) }],
       maxTokens: 300,
+      reasoning: false,
       schema: searchRequestSchema,
       schemaName: "search_request",
       signal: AbortSignal.any(signals),

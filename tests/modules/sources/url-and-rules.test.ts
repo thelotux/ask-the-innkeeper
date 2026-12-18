@@ -44,6 +44,14 @@ describe("regole di crawl", () => {
     ["https://x.it/it/2024/05/titolo", "excluded"],
     ["https://x.it/wp-content/uploads/2025/03/Carta-menu.pdf", null],
     ["https://x.it/page/2", "excluded"],
+    ["https://x.it/cookie-policy", "excluded"],
+    ["https://x.it/privacy-policy/", "excluded"],
+    ["https://x.it/en/privacy", "excluded"],
+    ["https://x.it/condizioni-duso-app", "excluded"],
+    ["https://x.it/termini-e-condizioni", "excluded"],
+    ["https://x.it/note-legali", "excluded"],
+    ["https://x.it/condizioni-di-prenotazione", null],
+    ["https://x.it/menu-degustazione", null],
     ["https://x.it/foto/sala.jpg", "extension"],
   ])("%s → %p", (url, expected) => {
     expect(rules.skipReason(url)).toBe(expected as never);

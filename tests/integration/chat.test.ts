@@ -292,6 +292,17 @@ describe("chat", () => {
     expect(history[1]).toEqual({ role: "assistant", content: "Costa 10 euro." });
   });
 
+  test("una risposta senza testo (token esauriti) è fallita, non completata", async () => {
+    await siteWithMenu();
+    const conversationId = await newConversation();
+    const answerer = fakeLlm([]);
+    const events = await ask(depsWith(answerer.llm), conversationId, "pecora?");
+    expect(events.at(-1)).toMatchObject({ type: "done", status: "failed" });
+    expect((await messagesOf(conversationId))[1]?.error).toContain("non ha prodotto testo");
+    // In chat il ragionamento del modello è spento: costa tempo al primo token.
+    expect(answerer.requests[0]?.reasoning).toBe(false);
+  });
+
   test("le risposte fallite non entrano nello storico", async () => {
     await siteWithMenu();
     const conversationId = await newConversation();

@@ -28,7 +28,7 @@ export const CHAT_SETTINGS = {
   historyMessages: 6,
   /** Oltre questo tempo la riscrittura si abbandona e si cerca con il ripiego. */
   rewriteTimeoutMs: 2_500,
-  answerMaxTokens: 1_000,
+  answerMaxTokens: 2_000,
   answerTemperature: 0.2,
 } as const;
 
@@ -182,6 +182,7 @@ export async function answerQuestion(
       ],
       maxTokens: CHAT_SETTINGS.answerMaxTokens,
       temperature: CHAT_SETTINGS.answerTemperature,
+      reasoning: false,
       signal: input.signal,
     });
     for await (const event of stream) {
@@ -193,6 +194,8 @@ export async function answerQuestion(
         usage.answer = event.usage;
       }
     }
+    // Un modello che finisce senza scrivere niente (es. token esauriti) non ha risposto.
+    if (!text.trim()) throw new Error("il modello non ha prodotto testo");
     await finish("completed");
   } catch (error) {
     if (input.signal.aborted) {

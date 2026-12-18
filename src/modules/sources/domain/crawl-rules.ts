@@ -12,6 +12,9 @@ export const DEFAULT_EXCLUDE_PATTERNS: readonly string[] = [
   // date nel percorso, tipiche degli articoli: /2024/05/... Non negli upload di WordPress
   // (/wp-content/uploads/2025/03/menu.pdf): lì l'anno e il mese sono la cartella del file.
   "^(?!/wp-content/uploads/).*/(19|20)\\d{2}/\\d{1,2}(/|$)",
+  // pagine legali: cookie, privacy, termini e condizioni d'uso. Sono lunghe, uguali da un sito
+  // all'altro e finivano tra gli estratti di domande pratiche ("che orari fate?").
+  "/[^/]*(cookie|privacy|gdpr|informativa|note-legali|legal|termini-e-condizioni|terms|condizioni-d-?uso|condizioni-generali)[^/]*(/|$)",
   // aree tecniche o di commercio elettronico
   "/(wp-admin|wp-json|wp-login\\.php|feed|cart|carrello|checkout|account|login)(/|$)",
 ];
