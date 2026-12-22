@@ -44,6 +44,13 @@ export interface SearchRequest {
   query: string;
   keywords: string[];
   properNouns: string[];
+  /**
+   * Le sedi nominate nella domanda ("RIVA9 · RIVA9 Pescara"): la ricerca si limita a loro.
+   * Assente se la domanda non nomina città o sedi note.
+   */
+  locations?: string[];
+  /** Limite di estratti per ristorante; assente se la domanda ne riguarda uno solo. */
+  maxPerRestaurant?: number;
   /** Da dove viene: il modello di riscrittura, la domanda originale, il ripiego dopo un errore. */
   source: "rewrite" | "original" | "fallback";
 }

@@ -23,10 +23,12 @@ export {
 export {
   cleanTextKeyOf,
   getVersionToProcess,
+  listActiveVersions,
   type VersionToProcess,
 } from "./application/version-files";
 export {
   activateVersion,
+  hasPendingVersions,
   markFailed,
   markReady,
   startProcessing,

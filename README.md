@@ -62,6 +62,8 @@ Per provare la ricerca e per confrontare le strategie sul set di valutazione (ch
 
 ```bash
 bun run search "che vini avete?"     # --strategy dense|sparse|hybrid|hybrid-rerank, --top 10
+bun run reindex --all --dry-run        # che cosa cambierebbe rielaborando le pagine salvate (senza --dry-run lo fa)
+bun run extract-locations --all       # rifà le sedi dei ristoranti (il worker lo fa da solo)
 bun run eval:retrieval --details      # @1, @3, @10, MRR per strategia
 ```
 

@@ -44,7 +44,15 @@ describe("chunk per sezione", () => {
     expect(chunks).toHaveLength(1);
     expect(chunks[0]?.heading).toBe("Chieti › Storia");
     // Il titolo della sezione unita resta nel testo, così si può ancora cercare.
-    expect(chunks[0]?.content.startsWith("**Chieti**\n\nDal 1950")).toBe(true);
+    expect(chunks[0]?.content.startsWith("**Chieti**\n\nDal 1950\n\n**Storia**\n\n")).toBe(true);
+  });
+
+  test("le voci della sezione corta restano sotto il suo titolo, non sotto quello di chi la riceve", () => {
+    const md = `## Calici\n\n- Montepulciano 4 €\n\n## Antipasti\n\n- Chili 9 €\n\n${words(30)}`;
+    const [chunk] = chunkMarkdown(md, { maxTokens: 400, minTokens: 10 });
+    expect(chunk?.content).toStartWith(
+      "**Calici**\n\n- Montepulciano 4 €\n\n**Antipasti**\n\n- Chili 9 €",
+    );
   });
 
   test("una pagina con una sola sezione corta tiene il suo titolo", () => {

@@ -143,9 +143,11 @@ function renderDiagnosis(state) {
     parts.push(`<h3>Ricerca</h3><div class="query">${escapeHtml(r.query)}<span class="tag ${r.source}">${REQUEST_LABEL[r.source] ?? r.source}</span></div>`);
     if (r.keywords?.length) parts.push(`<div>parole chiave: ${escapeHtml(r.keywords.join(", "))}</div>`);
     if (r.properNouns?.length) parts.push(`<div>nomi propri: ${escapeHtml(r.properNouns.join(", "))}</div>`);
+    if (r.locations?.length) parts.push(`<div>solo le sedi: ${escapeHtml(r.locations.join(", "))}</div>`);
+    if (r.maxPerRestaurant) parts.push(`<div>al massimo ${Number(r.maxPerRestaurant)} estratti per ristorante</div>`);
   }
   if (state.sources) {
-    const rows = state.sources.map((s) => `<li><span class="n">${s.marker}.</span><span>${escapeHtml(s.restaurantName ?? "")} · <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.heading ?? s.url)}</a></span></li>`);
+    const rows = state.sources.map((s) => `<li><span class="n">${s.marker}.</span><span>${escapeHtml(s.locationName ?? s.restaurantName ?? "")} · <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.heading ?? s.url)}</a></span></li>`);
     parts.push(`<h3>Estratti dati al modello (${state.sources.length})</h3>${rows.length ? `<ol>${rows.join("")}</ol>` : "<div>nessuno: la ricerca non ha trovato niente di pertinente</div>"}`);
   }
   if (state.timings) {

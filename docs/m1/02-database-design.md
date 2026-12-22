@@ -42,6 +42,7 @@ erDiagram
 | Entità | Attributi chiave | Note |
 |---|---|---|
 | **Source** | id, restaurant_name, root_url (unico), status, crawl_interval, last_crawled_at, created_by | Un sito di un ristorante. Stati `active`, `paused`, `removed`. Il retrieval usa solo siti `active` |
+| **SourceLocation** | id, source_id, name, city, address (nullable), aliases, cuisine, opening_hours (jsonb, nullable), hours_note (nullable) | Una sede del ristorante, ricavata da un modello dal testo del sito. A ogni estrazione si rifanno tutte, quindi gli id cambiano. `opening_hours` ha i sette giorni, ognuno aperto (con le fasce), chiuso o non indicato: un dato mancante non è un "chiuso". `Source.locations_extracted_at` dice quando |
 | **CrawlRun** | id, source_id, status, started_at, finished_at, pages_found, pages_changed, pages_removed, error | Una singola scansione. Stati `queued`, `running`, `completed`, `failed`. Serve per osservabilità e debug |
 
 ### `documents`
@@ -58,7 +59,7 @@ erDiagram
 | Entità | Attributi chiave | Note |
 |---|---|---|
 | **EmbeddingIndex** | id, provider, model, dimension, status, activated_at | Stati `building → active → retired`. **Al massimo uno `active`** (vincolo di unicità parziale) |
-| **Chunk** | id, source_id, document_id, version_id, ordinal, heading, content, context_header, token_count, testo indicizzato FTS | Unico `(version_id, ordinal)`. `context_header` = ristorante + titolo pagina + sezione, anteposto al contenuto prima dell'embedding |
+| **Chunk** | id, source_id, document_id, version_id, location_id (nullable), ordinal, heading, content, context_header, token_count, testo indicizzato FTS | Unico `(version_id, ordinal)`. `context_header` = ristorante + titolo pagina + sezione, anteposto al contenuto prima dell'embedding. `location_id` null = vale per tutto il ristorante |
 | **ChunkEmbedding** | chunk_id, embedding_index_id, embedding | PK `(chunk_id, embedding_index_id)`: lo stesso chunk ha un vettore per ogni indice. Il cambio di modello costruisce il nuovo indice accanto al vecchio |
 
 ### `chat`

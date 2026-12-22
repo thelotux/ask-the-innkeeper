@@ -2,11 +2,14 @@ import { type IngestionDeps, ingestVersion } from "@modules/ingestion";
 import type { Logger } from "@platform/observability/logger";
 import { Worker } from "bullmq";
 import type IORedis from "ioredis";
-import { type IngestionJob, QUEUE_NAMES } from "../queues";
+import { type IngestionJob, type LocationsQueue, QUEUE_NAMES } from "../queues";
+import { enqueueLocationsWhenIdle } from "./locations-trigger";
 
 export interface IngestionWorkerDeps extends IngestionDeps {
   connection: IORedis;
   logger: Logger;
+  /** Dove accodare l'estrazione delle sedi quando crawl e ingestion del sito sono finiti. */
+  locations: LocationsQueue;
   /** Pagine elaborate in parallelo: il limite tiene basse le chiamate parallele agli embedding. */
   concurrency?: number;
 }
@@ -36,6 +39,9 @@ export function createIngestionWorker(deps: IngestionWorkerDeps): Worker<Ingesti
         const { outcome: _, ...counts } = result;
         log.info(counts, "pagina indicizzata");
       } else log.warn({ reason: result.reason }, `ingestion ${result.outcome}`);
+      if (result.outcome !== "skipped") {
+        await enqueueLocationsWhenIdle(deps, job.data.sourceId, { changed: true });
+      }
       return result;
     },
     { connection: deps.connection, concurrency: deps.concurrency ?? 4 },

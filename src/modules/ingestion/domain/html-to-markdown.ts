@@ -33,8 +33,16 @@ const NOISE =
 /** Contenitori di contenuto: un header o un footer qui dentro fa parte del testo della pagina. */
 const CONTENT_CONTAINERS = new Set(["MAIN", "ARTICLE", "SECTION"]);
 
+/**
+ * Testo dei link che spostano solo nella pagina. Gli altri link interni si tengono: molti siti
+ * scrivono i piatti del menu dentro `<a href="#">`.
+ */
+const PAGE_JUMP =
+  /^\W*(vai|salta|passa|torna|skip|jump|back|scroll|go)\s+(al|alla|ai|all|a|su|in|to|down)\b.{0,40}$/i;
+
 interface DomElement {
   nodeName: string;
+  textContent: string | null;
   parentNode: DomElement | null;
   getAttribute?(name: string): string | null;
   hasAttribute?(name: string): boolean;
@@ -53,8 +61,13 @@ function insideContent(node: DomElement): boolean {
 
 function isNoise(element: DomElement, options: HtmlToMarkdownOptions): boolean {
   if (ALWAYS_REMOVED.has(element.nodeName)) return true;
-  // Link interni alla pagina: "vai al contenuto", "torna su".
-  if (element.nodeName === "A" && attr(element, "href").startsWith("#")) return true;
+  if (
+    element.nodeName === "A" &&
+    attr(element, "href").startsWith("#") &&
+    PAGE_JUMP.test((element.textContent ?? "").replace(/\s+/g, " ").trim())
+  ) {
+    return true;
+  }
   if (element.hasAttribute?.("hidden") || attr(element, "aria-hidden") === "true") return true;
   const role = attr(element, "role");
   if (role === "navigation" || role === "search" || role === "dialog") return true;
@@ -80,8 +93,8 @@ export interface HtmlToMarkdownOptions {
  * - il footer della pagina si tiene solo nella homepage;
  * - header e footer dentro `main`, `article` o `section` sono contenuto e restano
  *   (es. il titolo di una sezione del menu).
- * I link diventano testo semplice: gli URL non aiutano la ricerca. I link interni alla pagina
- * ("vai al contenuto", "torna su") si tolgono.
+ * I link diventano testo semplice: gli URL non aiutano la ricerca. Si tolgono solo quelli che
+ * spostano nella pagina ("vai al contenuto", "torna su").
  */
 export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions): string {
   const service = new TurndownService({
@@ -117,12 +130,12 @@ export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions): st
   return tidy(service.turndown(html));
 }
 
-/** Righe vuote in eccesso, spazi a fine riga, titoli rimasti senza testo. */
+/** Righe vuote in eccesso, spazi a fine riga, titoli e voci di elenco rimasti senza testo. */
 export function tidy(markdown: string): string {
   return markdown
     .split("\n")
     .map((line) => line.replace(/\s+$/, ""))
-    .filter((line) => !/^#{1,6}$/.test(line))
+    .filter((line) => !/^(#{1,6}|\s*-)$/.test(line))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

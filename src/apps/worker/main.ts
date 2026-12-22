@@ -1,4 +1,5 @@
 import { createOpenRouterEmbeddings, loadAiEnv } from "@platform/ai/embeddings";
+import { createOpenRouterLlm } from "@platform/ai/llm";
 import { createOpenRouterPdfReader } from "@platform/ai/pdf-reader";
 import { loadEnv } from "@platform/config/env";
 import { createDatabase } from "@platform/db/client";
@@ -15,16 +16,19 @@ import {
   crawlQueueOf,
   createQueues,
   ingestionNotifierOf,
+  locationsQueueOf,
+  QUEUE_NAMES,
   upsertMaintenanceSchedules,
 } from "../queues";
 import { createCrawlWorker } from "./crawl-worker";
 import { createIngestionWorker } from "./ingestion-worker";
+import { createLocationsWorker } from "./locations-worker";
 import { createMaintenanceWorker } from "./maintenance-worker";
 
 /**
  * Processo worker: esegue i job dei moduli.
  * Oggi: crawl dei siti, ingestion delle pagine (pulizia, chunk, embedding, attivazione),
- * riscansione periodica e riconciliazione.
+ * estrazione delle sedi dei ristoranti, riscansione periodica e riconciliazione.
  */
 const env = loadEnv();
 const aiEnv = loadAiEnv();
@@ -39,6 +43,12 @@ const pdfReader = createOpenRouterPdfReader({
   apiKey: aiEnv.OPENROUTER_API_KEY,
   baseUrl: aiEnv.OPENROUTER_BASE_URL,
   model: aiEnv.PDF_MODEL,
+});
+// Le sedi di ogni ristorante le ricava un modello dal testo del sito (vedi extractLocations).
+const locationLlm = createOpenRouterLlm({
+  apiKey: aiEnv.OPENROUTER_API_KEY,
+  baseUrl: aiEnv.OPENROUTER_BASE_URL,
+  model: aiEnv.LOCATION_MODEL,
 });
 const logger = createLogger({ name: "worker", level: env.LOG_LEVEL });
 
@@ -68,6 +78,7 @@ try {
 
 const queues = createQueues(redis);
 const versionNotifier = ingestionNotifierOf(queues);
+const locations = locationsQueueOf(queues);
 const crawlWorker = createCrawlWorker({
   connection: blockingRedis,
   logger,
@@ -78,6 +89,7 @@ const crawlWorker = createCrawlWorker({
     notifier: versionNotifier,
     onWarning: (message, error) => logger.warn({ err: error }, message),
   },
+  locations,
 });
 
 const ingestionWorker = createIngestionWorker({
@@ -87,6 +99,14 @@ const ingestionWorker = createIngestionWorker({
   storage,
   embedder,
   pdfReader,
+  locations,
+});
+
+const locationsWorker = createLocationsWorker({
+  connection: blockingRedis,
+  logger,
+  db: database.db,
+  llm: locationLlm,
 });
 
 await upsertMaintenanceSchedules(queues);
@@ -111,7 +131,8 @@ registerShutdown(logger, [
   () => queues.close(),
   () => crawlWorker.close(),
   () => ingestionWorker.close(),
+  () => locationsWorker.close(),
   () => maintenanceWorker.close(),
 ]);
 
-logger.info({ queues: ["crawl", "ingestion", "maintenance"] }, "worker avviato");
+logger.info({ queues: Object.values(QUEUE_NAMES) }, "worker avviato");

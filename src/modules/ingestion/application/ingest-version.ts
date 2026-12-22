@@ -11,17 +11,14 @@ import type { EmbeddingProvider } from "@platform/ai/embeddings";
 import type { PdfReader } from "@platform/ai/pdf-reader";
 import type { Db } from "@platform/db/client";
 import type { FileStorage } from "@platform/storage/file-storage";
-import { eq } from "drizzle-orm";
-import { chunkMarkdown, contextHeaderOf } from "../domain/chunk-markdown";
-import { htmlToMarkdown } from "../domain/html-to-markdown";
 import { pdfTextLayer } from "../domain/pdf-to-markdown";
 import {
   PDF_TRANSCRIPTION_PROMPT,
   pricesMissingFromText,
   unwrapMarkdown,
 } from "../domain/pdf-transcription";
-import { chunkEmbeddings, chunks } from "../infra/schema";
 import { resolveActiveIndex } from "./embedding-index";
+import { embeddingTextOf, htmlPageToMarkdown, piecesOf, replaceChunks } from "./index-text";
 
 export interface IngestionDeps {
   db: Db;
@@ -45,12 +42,6 @@ export type IngestVersionResult =
   | { outcome: "active"; chunks: number; tokens: number; characters: number };
 
 const shorten = (text: string) => (text.length > 2000 ? `${text.slice(0, 2000)}…` : text);
-
-/** La homepage è la pagina dell'URL radice del sito: tiene il footer (vedi htmlToMarkdown). */
-function isHomepage(url: string, rootUrl: string): boolean {
-  const path = (u: string) => new URL(u).pathname.replace(/\/+$/, "");
-  return path(url) === path(rootUrl);
-}
 
 /**
  * Un PDF in Markdown, letto dal modello. Un errore del modello si rilancia: il job ritenta e
@@ -115,9 +106,7 @@ export async function ingestVersion(
     const body = await deps.storage.get(version.storageKey);
     const markdown = version.contentType.includes("pdf")
       ? await transcribePdf(deps, version.url, body)
-      : htmlToMarkdown(new TextDecoder().decode(body), {
-          isHomepage: isHomepage(version.url, source.rootUrl),
-        });
+      : htmlPageToMarkdown(body, version.url, source.rootUrl);
 
     if (!markdown) {
       const reason = "nessun testo dopo la pulizia (pagina vuota, solo immagini o solo JavaScript)";
@@ -132,44 +121,18 @@ export async function ingestVersion(
       "text/markdown; charset=utf-8",
     );
 
-    const pieces = chunkMarkdown(markdown).map((chunk) => ({
-      ...chunk,
-      contextHeader: contextHeaderOf({
-        restaurantName: source.restaurantName,
-        pageTitle: version.title,
-        heading: chunk.heading,
-      }),
-    }));
-    const vectors = await deps.embedder.embedDocuments(
-      pieces.map((piece) => `${piece.contextHeader}\n\n${piece.content}`),
-    );
-
-    await deps.db.transaction(async (tx) => {
-      // Un tentativo precedente può aver salvato una parte: si riparte da zero.
-      await tx.delete(chunks).where(eq(chunks.versionId, versionId));
-      const saved = await tx
-        .insert(chunks)
-        .values(
-          pieces.map((piece) => ({
-            sourceId: version.sourceId,
-            documentId: version.documentId,
-            versionId,
-            ordinal: piece.ordinal,
-            heading: piece.heading,
-            content: piece.content,
-            contextHeader: piece.contextHeader,
-            tokenCount: piece.tokenCount,
-          })),
-        )
-        .returning({ id: chunks.id, ordinal: chunks.ordinal });
-      await tx.insert(chunkEmbeddings).values(
-        saved.map((row) => ({
-          chunkId: row.id,
-          embeddingIndexId: indexId,
-          embedding: vectors[row.ordinal] ?? [],
-        })),
-      );
+    const pieces = piecesOf(markdown, {
+      restaurantName: source.restaurantName,
+      pageTitle: version.title,
     });
+    if (pieces.length === 0) {
+      const reason = "solo titoli, nessun testo da indicizzare (es. una pagina con un modulo)";
+      await markFailed(deps.db, versionId, reason);
+      return { outcome: "failed", reason };
+    }
+    const vectors = await deps.embedder.embedDocuments(pieces.map(embeddingTextOf));
+    // Un tentativo precedente può aver salvato una parte: si sostituisce tutto.
+    await replaceChunks(deps.db, { version, indexId, pieces, vectors });
 
     await markReady(deps.db, versionId);
     await activateVersion(deps.db, versionId);

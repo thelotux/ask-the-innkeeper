@@ -98,3 +98,21 @@ export async function activateVersion(db: Db, versionId: string): Promise<void> 
       .where(eq(documents.id, version.documentId));
   });
 }
+
+/**
+ * Se il sito ha versioni ancora da elaborare (`fetched` o `processing`). Quando non ne ha più,
+ * l'ingestion di un crawl è finita: si possono rifare le sedi del sito.
+ */
+export async function hasPendingVersions(db: Db, sourceId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: documentVersions.id })
+    .from(documentVersions)
+    .where(
+      and(
+        eq(documentVersions.sourceId, sourceId),
+        inArray(documentVersions.status, ["fetched", "processing"]),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}

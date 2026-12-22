@@ -5,6 +5,10 @@
  */
 export {
   EmbeddingModelMismatchError,
+  findMentionedLocations,
+  type LocationCard,
+  type QuestionScope,
+  questionScope,
   type RetrievalDeps,
   SEARCH_DEFAULTS,
   type SearchHit,
@@ -14,4 +18,6 @@ export {
   search,
   selectForLlm,
 } from "./application/search";
+export { diversify } from "./domain/diversify";
+export { withoutDuplicates } from "./domain/duplicates";
 export { RRF_K, reciprocalRankFusion } from "./domain/rrf";

@@ -15,7 +15,7 @@ import {
   vector,
 } from "drizzle-orm/pg-core";
 import { documents, documentVersions } from "../../documents/infra/schema";
-import { sources } from "../../sources/infra/schema";
+import { sourceLocations, sources } from "../../sources/infra/schema";
 
 /**
  * Dimensione dei vettori di `chunk_embeddings`. pgvector ha colonne a dimensione fissa:
@@ -72,6 +72,12 @@ export const chunks = pgTable(
     versionId: uuid()
       .notNull()
       .references(() => documentVersions.id, { onDelete: "cascade" }),
+    /**
+     * La sede di cui parla il chunk; null = vale per tutto il ristorante (storia, home
+     * generica, siti con una sola sede). Assegnata confrontando URL, titolo e sezione con
+     * le sedi del sito.
+     */
+    locationId: uuid().references(() => sourceLocations.id, { onDelete: "set null" }),
     ordinal: integer().notNull(),
     /** Percorso dei titoli della sezione, es. "Il menù › Antipasti". */
     heading: text(),
@@ -89,6 +95,7 @@ export const chunks = pgTable(
   (t) => [
     unique("chunks_version_ordinal_unique").on(t.versionId, t.ordinal),
     index("chunks_version_id_idx").on(t.versionId),
+    index("chunks_location_id_idx").on(t.locationId),
     index("chunks_search_text_idx").using("gin", t.searchText),
   ],
 );

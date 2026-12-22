@@ -16,7 +16,8 @@ import { conversations, messageCitations, messages } from "@modules/chat/infra/s
 import { cleanTextKeyOf, noopVersionNotifier, registerVersion } from "@modules/documents";
 import { documentVersions } from "@modules/documents/infra/schema";
 import { ingestVersion } from "@modules/ingestion";
-import { sources } from "@modules/sources/infra/schema";
+import type { DayHours, OpeningHours } from "@modules/sources";
+import { sourceLocations, sources } from "@modules/sources/infra/schema";
 import type { EmbeddingProvider } from "@platform/ai/embeddings";
 import type { LlmProvider, LlmRequest } from "@platform/ai/llm";
 import type { RerankProvider } from "@platform/ai/rerank";
@@ -80,6 +81,16 @@ const reranker: RerankProvider = {
 };
 
 /** Un modello finto che risponde con i pezzi dati e registra le richieste. */
+const everyDay = (day: DayHours): OpeningHours => ({
+  lun: day,
+  mar: day,
+  mer: day,
+  gio: day,
+  ven: day,
+  sab: day,
+  dom: day,
+});
+
 function fakeLlm(parts: string[], options: { failAfter?: number; pauseAfter?: number } = {}) {
   const requests: LlmRequest[] = [];
   const llm: LlmProvider = {
@@ -201,7 +212,7 @@ describe("chat", () => {
 
     // Al modello: estratti senza numeri né URL, e la domanda.
     const prompt = answerer.requests[0]?.messages.at(-1)?.content ?? "";
-    expect(prompt).toContain('<estratto ristorante="Osteria di prova">');
+    expect(prompt).toContain('<sito ristorante="Osteria di prova">');
     expect(prompt).not.toContain(url);
     expect(prompt).toContain("Domanda: quanto costa la pecora?");
 
@@ -213,8 +224,8 @@ describe("chat", () => {
       status: "completed",
       content: "La pecora costa 10 euro.",
       promptId: "chat-answer",
-      promptVersion: 3,
-      searchRequest: { query: "quanto costa la pecora?", source: "original" },
+      promptVersion: 13,
+      searchRequest: { query: "quanto costa la pecora?", source: "original", maxPerRestaurant: 3 },
       usage: { answer: { promptTokens: 100, completionTokens: 5 } },
     });
     expect(answer?.timings?.firstTokenMs).toBeGreaterThanOrEqual(0);
@@ -299,8 +310,112 @@ describe("chat", () => {
     const events = await ask(depsWith(answerer.llm), conversationId, "pecora?");
     expect(events.at(-1)).toMatchObject({ type: "done", status: "failed" });
     expect((await messagesOf(conversationId))[1]?.error).toContain("non ha prodotto testo");
-    // In chat il ragionamento del modello è spento: costa tempo al primo token.
-    expect(answerer.requests[0]?.reasoning).toBe(false);
+    // La risposta ragiona poco: elenchi più completi senza un'attesa troppo lunga.
+    expect(answerer.requests[0]?.reasoning).toBe("low");
+  });
+
+  test("una domanda che nomina una città dà al modello le sedi con l'indirizzo", async () => {
+    const url = await siteWithMenu();
+    const [source] = await db
+      .select({ id: sources.id })
+      .from(sources)
+      .where(eq(sources.rootUrl, url.replace("/menu", "/")));
+    // Città inventata: non incrocia le sedi dei siti di sviluppo.
+    const city = `Roccaprova${crypto.randomUUID().slice(0, 6)}`;
+    await db.insert(sourceLocations).values({
+      sourceId: source?.id ?? "",
+      name: "Osteria al Colle",
+      city,
+      address: "Via Alta 3",
+      cuisine: ["pesce"],
+      openingHours: {
+        ...everyDay({ status: "unknown", slots: [] }),
+        dom: { status: "closed", slots: [] },
+      },
+      hoursNote: "Aperto solo d'estate.",
+    });
+    const conversationId = await newConversation();
+    const answerer = fakeLlm(["All'Osteria al Colle."]);
+    await ask(depsWith(answerer.llm), conversationId, `dove mangio la pecora a ${city}?`);
+
+    expect(answerer.requests[0]?.messages.at(-1)?.content).toContain(
+      `- Osteria al Colle (ristorante Osteria di prova), Via Alta 3, ${city}`,
+    );
+    const prompt = answerer.requests[0]?.messages.at(-1)?.content ?? "";
+    expect(prompt).toContain("  Cucina: pesce\n  Orari: lun non indicato,");
+    expect(prompt).toContain("dom chiuso\n  Nota sugli orari: Aperto solo d'estate.");
+    // Il modello sa che giorno è: serve per "oggi" e "stasera".
+    expect(prompt).toMatch(/^Adesso: (lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica) /);
+    // Con una città, solo le schede di quella città.
+    expect(prompt.match(/^- /gm)).toHaveLength(1);
+    expect((await messagesOf(conversationId))[1]?.searchRequest?.locations).toEqual([
+      "Osteria di prova · Osteria al Colle",
+    ]);
+  });
+
+  test("i chiusi vanno al modello solo se si cerca per tipo di cucina", async () => {
+    const city = `Roccaprova${crypto.randomUUID().slice(0, 6)}`;
+    for (const status of ["open", "closed"] as const) {
+      const url = await siteWithMenu();
+      const [source] = await db
+        .select({ id: sources.id })
+        .from(sources)
+        .where(eq(sources.rootUrl, url.replace("/menu", "/")));
+      // Due ristoranti diversi: con uno solo i chiusi si mostrano sempre.
+      await db
+        .update(sources)
+        .set({ restaurantName: `Osteria di prova ${status}` })
+        .where(eq(sources.id, source?.id ?? ""));
+      await db.insert(sourceLocations).values({
+        sourceId: source?.id ?? "",
+        name: `Sede ${status}`,
+        city,
+        cuisine: ["pesce"],
+        openingHours: everyDay({ status, slots: [] }),
+      });
+    }
+    const promptFor = async (question: string) => {
+      const answerer = fakeLlm(["ok"]);
+      await ask(depsWith(answerer.llm), await newConversation(), question);
+      return answerer.requests[0]?.messages.at(-1)?.content ?? "";
+    };
+    expect(await promptFor(`ristoranti di pesce aperti il lunedì a ${city}?`)).toContain(
+      "Chiusi:\n- Sede closed",
+    );
+    const generic = await promptFor(`ristoranti aperti il lunedì a ${city}?`);
+    expect(generic).toContain("Aperti:\n- Sede open");
+    expect(generic).not.toContain("Chiusi:");
+  });
+
+  test("riscrittura fallita: vale la città dell'ultima domanda, non quella di prima", async () => {
+    const url = await siteWithMenu();
+    const [source] = await db
+      .select({ id: sources.id })
+      .from(sources)
+      .where(eq(sources.rootUrl, url.replace("/menu", "/")));
+    const code = crypto.randomUUID().slice(0, 6);
+    await db.insert(sourceLocations).values(
+      ["Primaprova", "Dopoprova"].map((city) => ({
+        sourceId: source?.id ?? "",
+        name: `Sede ${city}`,
+        city: `${city}${code}`,
+        address: null,
+      })),
+    );
+    const brokenRewriter: LlmProvider = {
+      ...fakeLlm([]).llm,
+      generateObject: async () => {
+        throw new Error("tempo scaduto");
+      },
+    };
+    const conversationId = await newConversation();
+    const deps = depsWith(fakeLlm(["ok"]).llm, brokenRewriter);
+    await ask(deps, conversationId, `dove mangio a Primaprova${code}?`);
+    await ask(deps, conversationId, `e a Dopoprova${code}?`);
+    expect((await messagesOf(conversationId))[3]?.searchRequest).toMatchObject({
+      source: "fallback",
+      locations: ["Osteria di prova · Sede Dopoprova"],
+    });
   });
 
   test("le risposte fallite non entrano nello storico", async () => {

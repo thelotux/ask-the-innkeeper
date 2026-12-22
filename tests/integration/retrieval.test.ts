@@ -267,4 +267,35 @@ describe("ricerca ibrida", () => {
       }),
     ).rejects.toBeInstanceOf(EmbeddingModelMismatchError);
   });
+
+  test("con il limite per ristorante un sito con molte pagine non esclude gli altri", async () => {
+    const dish = (n: number) =>
+      `<h1>Pizza fritta ${n}</h1><p>Pizza fritta pizza fritta, ${n} euro.</p>`;
+    const big = await siteWith(
+      Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`/pizza-${n}`, dish(n)])),
+      "Grande",
+    );
+    const small = await siteWith({ "/menu": MENU }, "Piccolo");
+    // Il reranker preferisce il sito grande, ma tiene anche l'altro sopra il taglio.
+    const reranker: RerankProvider = {
+      model: "finto",
+      rerank: async (_query, texts, topN) =>
+        texts
+          .map((text, index) => ({ index, score: text.includes("ventricina") ? 0.5 : 0.9 }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, topN),
+    };
+    const options = { sourceIds: [big, small], topK: 4 };
+    const free = await search({ db, embedder, reranker }, "pizza fritta", options);
+    expect(new Set(free.hits.map((h) => h.sourceId))).toEqual(new Set([big]));
+
+    for (const deps of [
+      { db, embedder, reranker },
+      { db, embedder },
+    ]) {
+      const limited = await search(deps, "pizza fritta", { ...options, maxPerSource: 3 });
+      expect(limited.hits.filter((h) => h.sourceId === big)).toHaveLength(3);
+      expect(limited.hits.filter((h) => h.sourceId === small)).toHaveLength(1);
+    }
+  });
 });

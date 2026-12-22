@@ -6,6 +6,7 @@ const hit = (id: string, rerankScore: number): SearchHit => ({
   sourceId: "s",
   restaurantName: "R",
   url: "https://r.example/",
+  locationName: null,
   heading: null,
   contextHeader: "R",
   content: id,

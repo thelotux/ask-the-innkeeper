@@ -52,6 +52,22 @@ describe("htmlToMarkdown", () => {
     expect(markdown).not.toContain("example.com");
   });
 
+  test("i piatti scritti dentro un link vuoto restano; le voci senza testo no", () => {
+    const menu = htmlToMarkdown(
+      page(`<main><h2>Antipasti</h2><ul>
+        <li><a href="#"><div><span>Carpaccio</span> <span>15,00€</span></div><p>Senza glutine</p></a></li>
+        <li><a href="#"><img src="x.jpg"></a></li>
+        <li>Chili 9,00€</li></ul>
+        <a href="#top">↑ Torna all'inizio</a><a href="#main">Skip to content</a></main>`),
+      { isHomepage: false },
+    );
+    expect(menu).toContain("Carpaccio 15,00€");
+    expect(menu).toContain("Senza glutine");
+    expect(menu).toContain("Chili 9,00€");
+    expect(menu).not.toMatch(/^\s*-\s*$/m);
+    expect(menu).not.toMatch(/Torna|Skip/);
+  });
+
   test("le tabelle restano tabelle", () => {
     expect(markdown).toContain("| Vino | Prezzo |");
     expect(markdown).toContain("| Montepulciano | 18 € |");

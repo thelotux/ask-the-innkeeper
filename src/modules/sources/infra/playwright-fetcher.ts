@@ -1,4 +1,5 @@
-import { type BrowserContext, chromium } from "playwright";
+import { withTimeout } from "@platform/process/with-timeout";
+import { type Browser, type BrowserContext, chromium } from "playwright";
 import type { FetchedPage, PageFetcher } from "../application/ports";
 
 export interface PlaywrightFetcherOptions {
@@ -7,12 +8,17 @@ export interface PlaywrightFetcherOptions {
   navigationTimeoutMs?: number;
   /** Attesa extra perché il JavaScript finisca di riempire la pagina (es. menu caricati via API). */
   settleTimeoutMs?: number;
+  /** Tempo massimo per una pagina in tutto, dall'apertura alla lettura del contenuto. */
+  pageTimeoutMs?: number;
   /** I file più grandi vengono scartati. */
   maxBytes?: number;
 }
 
 /** Risorse che non servono a leggere il testo: bloccarle rende il caricamento molto più veloce. */
 const BLOCKED_RESOURCES = new Set(["image", "media", "font"]);
+
+/** Attesa massima per la chiusura del browser. */
+const CLOSE_TIMEOUT_MS = 10_000;
 
 const isPdfUrl = (url: string) => new URL(url).pathname.toLowerCase().endsWith(".pdf");
 
@@ -26,20 +32,35 @@ export async function createPlaywrightFetcher(
 ): Promise<PageFetcher> {
   const navigationTimeoutMs = options.navigationTimeoutMs ?? 30_000;
   const settleTimeoutMs = options.settleTimeoutMs ?? 5_000;
+  const pageTimeoutMs = options.pageTimeoutMs ?? navigationTimeoutMs + settleTimeoutMs + 15_000;
   const maxBytes = options.maxBytes ?? 20_000_000;
 
   // Playwright installa di default i suoi gestori di SIGINT/SIGTERM/SIGHUP, che chiudono il
   // processo prima della nostra chiusura ordinata (e il worker non aspetta il crawl in corso).
   // La chiusura la gestisce il processo; il browser si chiude con close().
-  const browser = await chromium.launch({
-    handleSIGINT: false,
-    handleSIGTERM: false,
-    handleSIGHUP: false,
-  });
-  const context: BrowserContext = await browser.newContext({ userAgent: options.userAgent });
-  await context.route("**/*", (route) =>
-    BLOCKED_RESOURCES.has(route.request().resourceType()) ? route.abort() : route.continue(),
-  );
+  async function open(): Promise<{ browser: Browser; context: BrowserContext }> {
+    const browser = await chromium.launch({
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
+    });
+    const context = await browser.newContext({ userAgent: options.userAgent });
+    await context.route("**/*", (route) =>
+      BLOCKED_RESOURCES.has(route.request().resourceType()) ? route.abort() : route.continue(),
+    );
+    return { browser, context };
+  }
+
+  // Sotto Bun Playwright a volte perde una risposta del browser, e l'attesa (anche quella di
+  // close()) non finisce mai: il crawl resterebbe appeso occupando un posto del worker.
+  // Quindi ogni attesa ha un limite, e un browser che non risponde si sostituisce.
+  let current: { browser: Browser; context: BrowserContext } | undefined = await open();
+  const discard = async () => {
+    const old = current;
+    current = undefined;
+    if (old)
+      await withTimeout(() => old.browser.close(), CLOSE_TIMEOUT_MS, "browser").catch(() => {});
+  };
 
   async function fetchBinary(url: string): Promise<FetchedPage> {
     // `fetch` standard e non `context.request`: il client HTTP di Playwright sotto Bun non
@@ -68,7 +89,8 @@ export async function createPlaywrightFetcher(
   }
 
   async function fetchHtml(url: string): Promise<FetchedPage> {
-    const page = await context.newPage();
+    current ??= await open();
+    const page = await current.context.newPage();
     try {
       let response: Awaited<ReturnType<typeof page.goto>>;
       try {
@@ -116,16 +138,35 @@ export async function createPlaywrightFetcher(
         links,
       };
     } finally {
-      await page.close();
+      // Senza attendere: una chiusura appesa non deve bloccare la pagina già letta.
+      page.close().catch(() => {});
+    }
+  }
+
+  async function fetchHtmlInTime(url: string, attemptsLeft = 1): Promise<FetchedPage> {
+    let settled = false;
+    try {
+      return await withTimeout(
+        () =>
+          fetchHtml(url).finally(() => {
+            settled = true;
+          }),
+        pageTimeoutMs,
+        "pagina",
+      );
+    } catch (error) {
+      // Limite scaduto con la pagina ancora in corso: il browser non risponde, se ne apre un altro.
+      // Il blocco è intermittente: si riprova una volta con il browser nuovo.
+      if (settled) throw error;
+      await discard();
+      if (attemptsLeft <= 0) throw error;
+      return fetchHtmlInTime(url, attemptsLeft - 1);
     }
   }
 
   return {
-    fetch: (url) => (isPdfUrl(url) ? fetchBinary(url) : fetchHtml(url)),
-    async close() {
-      await context.close();
-      await browser.close();
-    },
+    fetch: (url) => (isPdfUrl(url) ? fetchBinary(url) : fetchHtmlInTime(url)),
+    close: discard,
   };
 }
 

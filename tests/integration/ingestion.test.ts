@@ -7,12 +7,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   cleanTextKeyOf,
+  listActiveVersions,
   noopVersionNotifier,
   registerVersion,
   renotifyStaleVersions,
 } from "@modules/documents";
 import { documents, documentVersions } from "@modules/documents/infra/schema";
-import { ingestVersion } from "@modules/ingestion";
+import { ingestVersion, reindexVersion } from "@modules/ingestion";
 import { chunkEmbeddings, chunks } from "@modules/ingestion/infra/schema";
 import { sources } from "@modules/sources/infra/schema";
 import type { EmbeddingProvider } from "@platform/ai/embeddings";
@@ -233,6 +234,19 @@ describe("ingestion dei PDF", () => {
 });
 
 describe("ingestion di una versione", () => {
+  test("una pagina con solo un titolo (es. un modulo) fallisce con un motivo chiaro", async () => {
+    const versionId = await fetchedPage(
+      "<main><h2>Iscriviti alla newsletter</h2><form><input name=email></form></main>",
+      "/newsletter",
+    );
+    const result = await ingestVersion(deps(), versionId, { isLastAttempt: false });
+    expect(result).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining("solo titoli"),
+    });
+    expect(await chunksOf(versionId)).toEqual([]);
+  });
+
   test("pulisce la pagina, salva chunk e vettori e attiva la versione", async () => {
     const versionId = await fetchedPage(MENU);
     const calls: string[][] = [];
@@ -300,6 +314,43 @@ describe("ingestion di una versione", () => {
     ).rejects.toThrow("OpenRouter");
     expect((await versionOf(versionId))?.status).toBe("processing");
     expect(await chunksOf(versionId)).toHaveLength(0);
+  });
+
+  test("reindex rifà testo e chunk di una versione attiva, dal file salvato", async () => {
+    const versionId = await fetchedPage(MENU);
+    await ingestVersion(deps(), versionId, { isLastAttempt: false });
+    // Come se la pagina fosse stata elaborata con regole vecchie.
+    await db.update(chunks).set({ content: "Vecchio" }).where(eq(chunks.versionId, versionId));
+    const calls: string[][] = [];
+    const reindex = (options?: { dryRun: boolean }) =>
+      reindexVersion({ ...deps(), embedder: fakeEmbedder(calls) }, versionId, options);
+
+    const change = { outcome: "changed", added: ["Carbonara 12 €"], removed: ["Vecchio"] };
+    expect(await reindex({ dryRun: true })).toMatchObject(change);
+    expect((await chunksOf(versionId))[0]?.content).toBe("Vecchio");
+    expect(calls).toHaveLength(0);
+
+    expect(await reindex()).toMatchObject(change);
+    const [chunk] = await chunksOf(versionId);
+    expect(chunk?.content).toBe("Carbonara 12 €");
+    expect(await db.$count(chunkEmbeddings, eq(chunkEmbeddings.chunkId, chunk?.id ?? ""))).toBe(1);
+    const version = await versionOf(versionId);
+    expect(version?.status).toBe("active");
+    expect(await listActiveVersions(db, version?.sourceId ?? "")).toMatchObject([{ versionId }]);
+
+    // Niente di nuovo: nessuna chiamata agli embedding.
+    expect(await reindex()).toEqual({ outcome: "unchanged" });
+    expect(calls).toHaveLength(1);
+  });
+
+  test("reindex di un PDF riusa la trascrizione salvata", async () => {
+    const versionId = await fetchedPdf();
+    const pdfReader = fakePdfReader("# Menu\n\nCarbonara 12 €");
+    await ingestVersion({ ...deps(), pdfReader }, versionId, { isLastAttempt: false });
+    await db.update(chunks).set({ content: "Vecchio" }).where(eq(chunks.versionId, versionId));
+    // `deps()` ha un lettore di PDF che fallisce se lo si chiama.
+    expect((await reindexVersion(deps(), versionId)).outcome).toBe("changed");
+    expect((await chunksOf(versionId))[0]?.content).toBe("Carbonara 12 €");
   });
 
   test("il footer resta nella homepage", async () => {

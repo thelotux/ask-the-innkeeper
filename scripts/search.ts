@@ -3,7 +3,14 @@
  *
  * Uso: bun run search "che vini avete?" [--strategy dense|sparse|hybrid|hybrid-rerank] [--top 10]
  */
-import { SEARCH_DEFAULTS, type SearchHit, type SearchStrategy, search } from "@modules/retrieval";
+import {
+  questionScope,
+  SEARCH_DEFAULTS,
+  type SearchHit,
+  type SearchStrategy,
+  search,
+} from "@modules/retrieval";
+import { withoutPlaces } from "@modules/sources";
 import { createOpenRouterEmbeddings, loadAiEnv } from "@platform/ai/embeddings";
 import { createOpenRouterRerank } from "@platform/ai/rerank";
 import { loadEnv } from "@platform/config/env";
@@ -27,6 +34,18 @@ const ai = loadAiEnv();
 const database = createDatabase({ url: loadEnv().DATABASE_URL, maxConnections: 1 });
 const common = { apiKey: ai.OPENROUTER_API_KEY, baseUrl: ai.OPENROUTER_BASE_URL };
 try {
+  // Come in chat: se la domanda nomina una città o una sede nota, si cerca solo lì.
+  const {
+    locations: places,
+    searchIn,
+    maxPerSource,
+    placeNames,
+  } = await questionScope(database.db, query);
+  const searchText = withoutPlaces(query, placeNames);
+  if (places.length > 0) {
+    console.log(`solo le sedi: ${places.map((p) => `${p.restaurantName} · ${p.name}`).join(", ")}`);
+  }
+  if (maxPerSource) console.log(`al massimo ${maxPerSource} chunk per ristorante`);
   const result = await search(
     {
       db: database.db,
@@ -39,7 +58,14 @@ try {
       onWarning: (message, error) => console.warn(`attenzione: ${message}`, error),
     },
     query,
-    { strategy, topK },
+    {
+      strategy,
+      topK,
+      maxPerSource,
+      denseQuery: searchText,
+      sparseQuery: searchText,
+      ...(searchIn.length > 0 ? { locationIds: searchIn } : {}),
+    },
   );
 
   const { embedMs, dbMs, rerankMs } = result.timings;
@@ -56,7 +82,8 @@ try {
       hit.sparseRank ? `testo #${hit.sparseRank}` : null,
       hit.rerankScore !== null ? `rerank ${hit.rerankScore.toFixed(3)}` : null,
     ].filter(Boolean);
-    console.log(`${label.padStart(3)} ${hit.contextHeader}`);
+    const place = hit.locationName ? ` [${hit.locationName}]` : "";
+    console.log(`${label.padStart(3)} ${hit.contextHeader}${place}`);
     console.log(`    ${origin.join(" · ")} · ${new URL(hit.url).pathname}`);
   };
 
@@ -65,7 +92,7 @@ try {
     result.reranked && best !== null && best !== undefined
       ? best < SEARCH_DEFAULTS.minScore
         ? ` (il migliore ha ${best.toFixed(3)}, sotto il minimo ${SEARCH_DEFAULTS.minScore}: il sito non sembra avere la risposta)`
-        : ` (punteggio ≥ ${(best * SEARCH_DEFAULTS.relativeCutoff).toFixed(3)}, metà del migliore)`
+        : ` (punteggio ≥ ${(best * SEARCH_DEFAULTS.relativeCutoff).toFixed(3)}, metà del migliore${maxPerSource ? `, massimo ${maxPerSource} per ristorante` : ""})`
       : "";
   console.log(`\nAll'LLM: ${result.hits.length} chunk${rule}\n`);
   result.hits.forEach((hit, i) => {

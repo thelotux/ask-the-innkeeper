@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -11,6 +12,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { users } from "../../identity/infra/schema";
+import type { OpeningHours } from "../domain/opening-hours";
 
 export const sourceStatus = pgEnum("source_status", ["active", "paused", "removed"]);
 export const crawlRunStatus = pgEnum("crawl_run_status", [
@@ -47,11 +49,44 @@ export const sources = pgTable(
     excludePatterns: text().array().notNull().default(sql`'{}'::text[]`),
     includePatterns: text().array().notNull().default(sql`'{}'::text[]`),
     lastCrawledAt: timestamp({ withTimezone: true }),
+    /** Ultima estrazione delle sedi dal sito (vedi `source_locations`); null se mai fatta. */
+    locationsExtractedAt: timestamp({ withTimezone: true }),
     createdBy: uuid().references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("sources_crawl_interval_positive", sql`${t.crawlIntervalHours} > 0`)],
+);
+
+/**
+ * Una sede del ristorante (un locale fisico), ricavata da un modello leggendo il sito.
+ * Un ristorante con una sola sede ne ha una; i chunk che parlano di una sede precisa
+ * puntano a lei (`chunks.location_id`), gli altri valgono per tutto il ristorante.
+ * Si rifanno tutte a ogni estrazione: gli id cambiano.
+ */
+export const sourceLocations = pgTable(
+  "source_locations",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    sourceId: uuid()
+      .notNull()
+      .references(() => sources.id, { onDelete: "cascade" }),
+    /** Come la chiama il sito, es. "RIVA9 Teramo". */
+    name: text().notNull(),
+    /** Il comune, es. "Teramo": è quello che le domande nominano ("dove mangio a …"). */
+    city: text().notNull(),
+    address: text(),
+    /** Altri nomi della sede sul sito oltre alla città, es. "Stella Polare". */
+    aliases: text().array().notNull().default(sql`'{}'::text[]`),
+    /** Tipi di cucina, dal principale: "pesce", "pizza", "abruzzese". */
+    cuisine: text().array().notNull().default(sql`'{}'::text[]`),
+    /** Orari giorno per giorno; null se il sito non dice niente su nessun giorno. */
+    openingHours: jsonb().$type<OpeningHours>(),
+    /** Quello che gli orari per giorno non dicono: contraddizioni tra pagine, stagioni, eccezioni. */
+    hoursNote: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("source_locations_source_id_idx").on(t.sourceId)],
 );
 
 /** Una singola scansione di un sito: serve per osservabilità e debug. */

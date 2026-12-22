@@ -10,13 +10,16 @@ import type { Db } from "@platform/db/client";
 import type { Logger } from "@platform/observability/logger";
 import { Worker } from "bullmq";
 import type IORedis from "ioredis";
-import { type CrawlJob, QUEUE_NAMES } from "../queues";
+import { type CrawlJob, type LocationsQueue, QUEUE_NAMES } from "../queues";
+import { enqueueLocationsWhenIdle } from "./locations-trigger";
 
 export interface CrawlWorkerDeps {
   connection: IORedis;
   logger: Logger;
   db: Db;
   documents: DocumentsDeps;
+  /** Dove accodare l'estrazione delle sedi quando crawl e ingestion del sito sono finiti. */
+  locations: LocationsQueue;
   /** Crawl in parallelo, su siti diversi: ognuno apre il suo Chromium. */
   concurrency?: number;
 }
@@ -47,11 +50,14 @@ export function createCrawlWorker(deps: CrawlWorkerDeps): Worker<CrawlJob> {
       );
 
       if (result.outcome === "completed") {
-        const { report, ...counts } = result;
+        const { report, sourceId, ...counts } = result;
         log.info(
           { ...counts, skipped: report.skipped, failures: report.failures.length },
           "crawl completato",
         );
+        await enqueueLocationsWhenIdle(deps, sourceId, {
+          changed: result.pagesChanged > 0 || result.pagesRemoved > 0,
+        });
         return counts;
       }
       log.warn({ reason: result.reason }, `crawl ${result.outcome}`);

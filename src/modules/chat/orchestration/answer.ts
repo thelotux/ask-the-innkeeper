@@ -1,4 +1,5 @@
-import { type SearchHit, search } from "@modules/retrieval";
+import { questionScope, type SearchHit, search } from "@modules/retrieval";
+import { askedTime, withoutPlaces } from "@modules/sources";
 import type { EmbeddingProvider } from "@platform/ai/embeddings";
 import type { LlmProvider, LlmUsage } from "@platform/ai/llm";
 import type { RerankProvider } from "@platform/ai/rerank";
@@ -28,13 +29,18 @@ export const CHAT_SETTINGS = {
   historyMessages: 6,
   /** Oltre questo tempo la riscrittura si abbandona e si cerca con il ripiego. */
   rewriteTimeoutMs: 2_500,
-  answerMaxTokens: 2_000,
+  /** Comprende i token di ragionamento, che si consumano prima del testo. */
+  answerMaxTokens: 4_000,
+  /** Ragionamento breve: elenchi più completi, in cambio di qualche secondo prima del testo. */
+  answerReasoning: "low",
   answerTemperature: 0.2,
 } as const;
 
 export interface ChatSource {
   marker: number;
   restaurantName: string;
+  /** La sede dell'estratto; null se vale per tutto il ristorante. */
+  locationName: string | null;
   url: string;
   heading: string | null;
 }
@@ -92,6 +98,7 @@ export async function answerQuestion(
     list.map((hit, i) => ({
       marker: i + 1,
       restaurantName: hit.restaurantName,
+      locationName: hit.locationName,
       url: hit.url,
       heading: hit.heading,
     }));
@@ -146,15 +153,42 @@ export async function answerQuestion(
     if (rewrite.usage) usage.rewrite = rewrite.usage;
     searchRequest = rewrite.request;
 
-    const sparseQuery = [
-      searchRequest.query,
-      ...searchRequest.keywords,
-      ...searchRequest.properNouns,
-    ].join(" ");
+    // La domanda nomina una città o una sede nota? Allora si cerca solo lì.
+    const namedText = [searchRequest.query, ...searchRequest.properNouns].join(" ");
+    // Nel ripiego la query contiene anche la domanda precedente: se l'ultima nomina un luogo
+    // ("e a Chieti?" dopo "dove mangio a Pescara?") vale solo quello.
+    const placesText =
+      searchRequest.source === "fallback" ? [input.question, namedText] : [namedText];
+    // Non nomina un ristorante? Allora pochi estratti per ognuno, così ne entrano di più.
+    const {
+      locations: places,
+      searchIn,
+      byCuisine,
+      maxPerSource,
+      cards,
+      placeNames,
+    } = await questionScope(deps.db, searchRequest.query, placesText);
+    if (maxPerSource) searchRequest = { ...searchRequest, maxPerRestaurant: maxPerSource };
+    if (places.length > 0) {
+      searchRequest = {
+        ...searchRequest,
+        locations: places.map((p) => `${p.restaurantName} · ${p.name}`),
+      };
+    }
+    const denseQuery = withoutPlaces(searchRequest.query, placeNames);
+    const sparseQuery = withoutPlaces(
+      [searchRequest.query, ...searchRequest.keywords, ...searchRequest.properNouns].join(" "),
+      placeNames,
+    );
     const result = await search(
       { db: deps.db, embedder: deps.embedder, reranker: deps.reranker, onWarning: deps.onWarning },
       searchRequest.query,
-      { sparseQuery },
+      {
+        sparseQuery,
+        denseQuery,
+        maxPerSource,
+        ...(searchIn.length > 0 ? { locationIds: searchIn } : {}),
+      },
     );
     hits = result.hits;
     Object.assign(timings, result.timings);
@@ -164,6 +198,7 @@ export async function answerQuestion(
       sources: sourcesOf(hits),
     });
 
+    const now = new Date();
     const stream = deps.answerer.stream({
       system: ANSWER_PROMPT.system,
       messages: [
@@ -174,15 +209,21 @@ export async function answerQuestion(
             input.question,
             hits.map((hit) => ({
               restaurantName: hit.restaurantName,
+              locationName: hit.locationName,
               contextHeader: hit.contextHeader,
               content: hit.content,
             })),
+            cards,
+            now,
+            // Nel ripiego la query porta anche la domanda precedente: prima vale l'ultima.
+            askedTime(input.question, now) ?? askedTime(searchRequest.query, now),
+            byCuisine,
           ),
         },
       ],
       maxTokens: CHAT_SETTINGS.answerMaxTokens,
       temperature: CHAT_SETTINGS.answerTemperature,
-      reasoning: false,
+      reasoning: CHAT_SETTINGS.answerReasoning,
       signal: input.signal,
     });
     for await (const event of stream) {

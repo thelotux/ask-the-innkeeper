@@ -58,7 +58,7 @@ const app = buildApi({
   ...(env.BULL_BOARD_ENABLED && env.BULL_BOARD_USERNAME && env.BULL_BOARD_PASSWORD
     ? {
         bullBoard: {
-          queues: [queues.crawl, queues.ingestion, queues.maintenance],
+          queues: [queues.crawl, queues.ingestion, queues.locations, queues.maintenance],
           username: env.BULL_BOARD_USERNAME,
           password: env.BULL_BOARD_PASSWORD,
         },

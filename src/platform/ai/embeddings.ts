@@ -25,6 +25,8 @@ const aiEnvSchema = z.object({
   ANSWER_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
   /** Modello che trascrive i PDF (menu) in Markdown nell'ingestion. */
   PDF_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
+  /** Modello che ricava le sedi di un ristorante dal testo del sito. */
+  LOCATION_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
 });
 
 export type AiEnv = z.infer<typeof aiEnvSchema>;

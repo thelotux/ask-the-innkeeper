@@ -25,6 +25,7 @@ export type RunCrawlResult =
   | { outcome: "failed"; reason: string }
   | {
       outcome: "completed";
+      sourceId: string;
       pagesFound: number;
       pagesChanged: number;
       pagesRemoved: number;
@@ -132,6 +133,15 @@ export async function runCrawl(
       return { outcome: "failed", reason };
     }
 
+    // Nemmeno una pagina scaricata: il sito non è stato letto, si ritenta come un fallimento.
+    if (report.pageUrls.length === 0 && report.failures.length > 0) {
+      const reason = `nessuna pagina scaricata: ${report.failures
+        .map((f) => `${f.url} (${f.reason})`)
+        .join("; ")}`;
+      await finish({ status: "failed", error: shorten(reason) });
+      return { outcome: "failed", reason };
+    }
+
     // Le pagine sparite si cercano solo se il crawl ha visto tutto il sito e ha trovato
     // qualcosa. Una pagina non scaricata per un errore temporaneo (timeout, 5xx) non è sparita:
     // si considera "vista"; solo 404 e 410 dicono che non c'è più.
@@ -166,6 +176,7 @@ export async function runCrawl(
 
     return {
       outcome: "completed",
+      sourceId: run.sourceId,
       pagesFound: report.pageUrls.length,
       pagesChanged,
       pagesRemoved,

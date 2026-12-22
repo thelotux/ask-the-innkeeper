@@ -6,10 +6,16 @@
 
 export { EmbeddingIndexMismatchError, resolveActiveIndex } from "./application/embedding-index";
 export {
+  type ExtractLocationsDeps,
+  type ExtractLocationsResult,
+  extractLocations,
+} from "./application/extract-locations";
+export {
   type IngestionDeps,
   type IngestVersionResult,
   ingestVersion,
 } from "./application/ingest-version";
+export { type ReindexVersionResult, reindexVersion } from "./application/reindex-version";
 export {
   type ChunkOptions,
   chunkMarkdown,
@@ -20,6 +26,16 @@ export {
   shortPageTitle,
 } from "./domain/chunk-markdown";
 export { type HtmlToMarkdownOptions, htmlToMarkdown } from "./domain/html-to-markdown";
+export {
+  cleanCuisine,
+  hoursPassages,
+  LOCATION_EXTRACTION_PROMPT,
+  LOCATION_INPUT_LIMITS,
+  locationExtractionInput,
+  pageHeadings,
+  type SitePage,
+  withRestaurantName,
+} from "./domain/location-extraction";
 export { pdfTextLayer } from "./domain/pdf-to-markdown";
 export {
   PDF_TRANSCRIPTION_PROMPT,

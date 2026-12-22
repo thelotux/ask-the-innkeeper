@@ -12,12 +12,17 @@ export const QUEUE_NAMES = {
   crawl: "crawl",
   ingestion: "ingestion",
   maintenance: "maintenance",
+  locations: "locations",
 } as const;
 
 export interface CrawlJob {
   crawlRunId: string;
 }
 export type IngestionJob = DocumentVersionFetched;
+/** Rifare le sedi di un sito: accodato quando l'ingestion del sito è finita. */
+export interface LocationsJob {
+  sourceId: string;
+}
 /** Job periodici del worker: il nome dice quale (vedi MAINTENANCE_SCHEDULES). */
 export type MaintenanceJobName = "recrawl" | "reconcile";
 
@@ -25,6 +30,7 @@ export interface Queues {
   crawl: Queue<CrawlJob>;
   ingestion: Queue<IngestionJob>;
   maintenance: Queue;
+  locations: Queue<LocationsJob>;
   close(): Promise<void>;
 }
 
@@ -69,12 +75,22 @@ export function createQueues(connection: IORedis, options: { prefix?: string } =
       removeOnFail: { count: 500 },
     },
   });
+  const locations = new Queue<LocationsJob>(QUEUE_NAMES.locations, {
+    connection,
+    prefix,
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: { type: "exponential", delay: 30_000 },
+      ...retention,
+    },
+  });
   return {
     crawl,
     ingestion,
     maintenance,
+    locations,
     async close() {
-      await Promise.all([crawl.close(), ingestion.close(), maintenance.close()]);
+      await Promise.all([crawl.close(), ingestion.close(), maintenance.close(), locations.close()]);
     },
   };
 }
@@ -128,6 +144,25 @@ export function ingestionNotifierOf(queues: Queues): VersionNotifier {
     async versionFetched(event) {
       await addOrReplaceFinished(queues.ingestion, event.versionId, () =>
         queues.ingestion.add("ingest", event, { jobId: event.versionId }),
+      );
+    },
+  };
+}
+
+export interface LocationsQueue {
+  enqueue(sourceId: string): Promise<void>;
+}
+
+/**
+ * `jobId = sourceId`: se l'estrazione del sito è già in coda, non se ne accoda un'altra.
+ * Un'estrazione già in corso non si ripete: le pagine finite nel frattempo hanno già la sede
+ * assegnata con le sedi note, e il crawl successivo rifà tutto.
+ */
+export function locationsQueueOf(queues: Queues): LocationsQueue {
+  return {
+    async enqueue(sourceId) {
+      await addOrReplaceFinished(queues.locations, sourceId, () =>
+        queues.locations.add("extract", { sourceId }, { jobId: sourceId }),
       );
     },
   };

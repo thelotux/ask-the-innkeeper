@@ -128,7 +128,9 @@ export function chunkMarkdown(
   options: ChunkOptions = DEFAULT_CHUNK_OPTIONS,
 ): MarkdownChunk[] {
   // Una sezione corta si porta dietro nella successiva, con il suo titolo in grassetto come
-  // prima riga: il titolo della sezione unita ("Vini") resta cercabile. Se è corta l'ultima,
+  // prima riga: il titolo della sezione unita ("Vini") resta cercabile. Anche quella che la
+  // riceve ripete il suo titolo, altrimenti le voci della prima sembrerebbero sue (un vino in
+  // cima agli antipasti). Se è corta l'ultima,
   // si unisce alla precedente; se tutta la pagina è corta, tiene il titolo della prima sezione.
   const withTitle = (section: Section): string[] => {
     const title = section.path.at(-1);
@@ -137,11 +139,12 @@ export function chunkMarkdown(
   const merged: Section[] = [];
   let carry: Section[] = [];
   for (const section of parseSections(markdown)) {
-    const blocks = [...carry.flatMap(withTitle), ...section.blocks];
-    if (estimateTokens(blocks.join("\n\n")) < options.minTokens) {
+    const carried = carry.flatMap(withTitle);
+    if (estimateTokens([...carried, ...section.blocks].join("\n\n")) < options.minTokens) {
       carry.push(section);
       continue;
     }
+    const blocks = carried.length > 0 ? [...carried, ...withTitle(section)] : section.blocks;
     carry = [];
     merged.push({ path: section.path, blocks });
   }

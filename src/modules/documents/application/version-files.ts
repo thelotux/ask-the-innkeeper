@@ -1,5 +1,5 @@
 import type { Db } from "@platform/db/client";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { documents, documentVersions } from "../infra/schema";
 
 /**
@@ -41,4 +41,17 @@ export async function getVersionToProcess(
     .where(eq(documentVersions.id, versionId))
     .limit(1);
   return row;
+}
+
+/** Le versioni attive di un sito: quelle che la ricerca vede. */
+export async function listActiveVersions(
+  db: Db,
+  sourceId: string,
+): Promise<{ versionId: string; url: string }[]> {
+  return db
+    .select({ versionId: documentVersions.id, url: documents.url })
+    .from(documentVersions)
+    .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+    .where(and(eq(documentVersions.sourceId, sourceId), eq(documentVersions.status, "active")))
+    .orderBy(documents.url);
 }

@@ -92,11 +92,13 @@ describe("LLM via OpenRouter", () => {
     });
   });
 
-  test("reasoning: false spegne il ragionamento; senza, non si manda niente", async () => {
+  test("reasoning: false lo spegne, low lo tiene breve; senza, non si manda niente", async () => {
     const { llm, bodies } = llmWith(() => sse(["data: [DONE]\n"]));
     await collect(llm.stream({ system: "s", messages: [], maxTokens: 5, reasoning: false }));
     await collect(llm.stream({ system: "s", messages: [], maxTokens: 5 }));
+    await collect(llm.stream({ system: "s", messages: [], maxTokens: 5, reasoning: "low" }));
     expect(bodies[0]).toMatchObject({ reasoning: { enabled: false } });
+    expect(bodies[2]).toMatchObject({ reasoning: { enabled: true, effort: "low", exclude: true } });
     expect(bodies[1]).not.toHaveProperty("reasoning");
   });
 

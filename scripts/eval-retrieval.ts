@@ -17,10 +17,13 @@ import { createOpenRouterEmbeddings, loadAiEnv } from "@platform/ai/embeddings";
 import { createOpenRouterRerank } from "@platform/ai/rerank";
 import { loadEnv } from "@platform/config/env";
 import { createDatabase } from "@platform/db/client";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 
 const evalSetSchema = z.object({
   description: z.string().optional(),
+  /** Il sito a cui si riferiscono le domande, che non lo nominano: si cerca solo lì. */
+  rootUrl: z.url(),
   questions: z.array(
     z.object({
       question: z.string().min(1),
@@ -77,12 +80,20 @@ const answerable = evalSet.questions.filter((q) => q.expected.length > 0);
 const unanswerable = evalSet.questions.filter((q) => q.expected.length === 0);
 
 try {
+  const [site] = await database.db.execute<{ id: string }>(
+    sql`select id from sources where root_url = ${evalSet.rootUrl}`,
+  );
+  if (!site) throw new Error(`Il sito ${evalSet.rootUrl} non è nel database`);
   const rows: Row[] = [];
   for (const strategy of STRATEGIES) {
     const row: Row = { strategy, ranks: [], sent: [], bestScore: [], totalMs: [] };
     for (const item of evalSet.questions) {
       const start = performance.now();
-      const result = await search(deps, item.question, { strategy, topK: 10 });
+      const result = await search(deps, item.question, {
+        strategy,
+        topK: 10,
+        sourceIds: [site.id],
+      });
       row.totalMs.push(performance.now() - start);
       row.sent.push(result.hits.length);
       row.bestScore.push(
