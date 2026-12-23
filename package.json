@@ -23,6 +23,7 @@
     "request-crawl": "bun scripts/request-crawl.ts",
     "search": "bun scripts/search.ts",
     "eval:retrieval": "bun scripts/eval-retrieval.ts",
+    "eval:chat": "bun scripts/eval-chat.ts",
     "extract-locations": "bun scripts/extract-locations.ts",
     "reindex": "bun scripts/reindex.ts"
   },

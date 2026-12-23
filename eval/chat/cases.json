@@ -1,0 +1,18 @@
+{
+  "description": "Example questions for the chat, about an invented restaurant: they show the format (terms are explained in src/apps/eval/checks.ts).",
+  "cases": [
+    {
+      "id": "pozzo-domenica",
+      "category": "orari",
+      "turns": ["La Trattoria Del Pozzo è aperta la domenica?"],
+      "all": [["domenica", "dom"], "apert*"]
+    },
+    {
+      "id": "pozzo-prezzo",
+      "category": "conversazioni",
+      "turns": ["La Trattoria Del Pozzo ha la carbonara?", "e quanto costa?"],
+      "all": ["€12"],
+      "none": ["Non trovo questa informazione"]
+    }
+  ]
+}

@@ -218,6 +218,7 @@ export async function answerQuestion(
             // Nel ripiego la query porta anche la domanda precedente: prima vale l'ultima.
             askedTime(input.question, now) ?? askedTime(searchRequest.query, now),
             byCuisine,
+            searchRequest.source === "rewrite" ? searchRequest.query : undefined,
           ),
         },
       ],

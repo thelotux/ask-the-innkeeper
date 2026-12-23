@@ -27,6 +27,8 @@ const aiEnvSchema = z.object({
   PDF_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
   /** Modello che ricava le sedi di un ristorante dal testo del sito. */
   LOCATION_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
+  /** Modello che giudica le risposte in `eval:chat`: più capace di quello che risponde. */
+  JUDGE_MODEL: z.string().min(1).default("anthropic/claude-sonnet-5.6"),
 });
 
 export type AiEnv = z.infer<typeof aiEnvSchema>;

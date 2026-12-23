@@ -224,7 +224,7 @@ describe("chat", () => {
       status: "completed",
       content: "La pecora costa 10 euro.",
       promptId: "chat-answer",
-      promptVersion: 13,
+      promptVersion: 14,
       searchRequest: { query: "quanto costa la pecora?", source: "original", maxPerRestaurant: 3 },
       usage: { answer: { promptTokens: 100, completionTokens: 5 } },
     });
@@ -240,7 +240,8 @@ describe("chat", () => {
     await siteWithMenu();
     const conversationId = await newConversation();
     const rewriter = fakeLlm([]);
-    const deps = depsWith(fakeLlm(["10 euro."]).llm, rewriter.llm);
+    const answerer = fakeLlm(["10 euro."]);
+    const deps = depsWith(answerer.llm, rewriter.llm);
     await ask(deps, conversationId, "avete la pecora?");
     const events = await ask(deps, conversationId, "e quanto costa?");
 
@@ -250,6 +251,11 @@ describe("chat", () => {
     expect(sourcesEvent).toMatchObject({
       searchRequest: { query: "prezzo della Pastora di prova", source: "rewrite" },
     });
+    // Chi risponde vede la domanda dell'utente e che cosa vuol dire nella conversazione.
+    expect(answerer.requests[0]?.messages.at(-1)?.content).not.toContain("vuol dire:");
+    expect(answerer.requests[1]?.messages.at(-1)?.content).toContain(
+      "Domanda: e quanto costa?\n(nella conversazione vuol dire: prezzo della Pastora di prova)",
+    );
     expect((await messagesOf(conversationId)).map((m) => m.seq)).toEqual([1, 2, 3, 4]);
   });
 

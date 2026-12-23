@@ -111,9 +111,10 @@ export const messages = pgTable(
 );
 
 /**
- * Una fonte citata nella risposta: solo i marker `[n]` presenti davvero nel testo.
+ * Una pagina di origine della risposta: quelle degli estratti dati al modello, con la posizione
+ * nel ranking (`marker`). Nel testo non ci sono numeri di citazione.
  * `url` e `heading` si copiano al momento della risposta: se il chunk sparisce (nuova versione
- * della pagina) `chunkId` diventa null ma la citazione resta leggibile.
+ * della pagina) `chunkId` diventa null ma la fonte resta leggibile.
  */
 export const messageCitations = pgTable(
   "message_citations",
