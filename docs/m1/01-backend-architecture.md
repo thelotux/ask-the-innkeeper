@@ -7,7 +7,7 @@ The product works in Italian, so questions, prompts and site texts are quoted in
 
 ## 0. The product
 
-A **restaurant guide you can question in natural language**, for end users. Example: «Quali ristoranti di pesce sono aperti la domenica?» ("Which seafood restaurants are open on Sundays?").
+A **restaurant guide you can question in natural language**, for end users. Example: "Which seafood restaurants are open on Sundays?". The sites and the interface are in Italian; the examples in these documents are translated.
 
 - **Source of knowledge:** the **restaurants' websites**. An admin enters a site's URL; the system crawls it, extracts its content and keeps it up to date with periodic recrawls.
 - **Everything goes through the RAG:** every question is answered by searching chunks and vectors. Dishes, prices and services stay as text split into chunks, with their vectors. **The only exception, added in M5, is the location cards** (address, cuisine types, opening hours), extracted from the same site: a comparison such as "who is open on Sunday?" has to look at every restaurant, and a search only returns a few passages.
@@ -176,13 +176,13 @@ modules/<name>/
 - links become plain text. Only those that move within the page ("torna su", "vai al contenuto") are removed, recognised by their text. Removing every `#` link made dishes disappear, because some sites write them inside `<a href="#">` (47 items out of 201 in one menu).
 
 **PDFs are always transcribed by a multimodal model** (`PDF_MODEL`, default `anthropic/claude-haiku-5.5`, through OpenRouter with the PDF as input). Text extracted directly lost the layout: prices in a column came apart from the dishes (and in a different order), headings in decorative fonts were unreadable, columns got mixed.
-- The model rewrites the document in Markdown: `# Menu`, one `## ` section per course, with the standard category in brackets when the name doesn't say it ("Il buon inizio (antipasti)"), one line per dish with price, description and allergens, and the allergen legend. The prompt is versioned (`pdf-transcription@1`).
+- The model rewrites the document in Markdown: `# Menu`, one `## ` section per course, with the standard category in brackets when the name doesn't say it ("A good start (starters)"), one line per dish with price, description and allergens, and the allergen legend. The prompt is versioned (`pdf-transcription@1`).
 - If the model fails the job is retried, and in the end the version is `failed`: there is no fallback to the raw text. A truncated response is an error.
 - Transcribed prices that don't appear in the PDF's text raise a warning in the log and don't block: the PDF's text sometimes splits them ("9l'etto .50 €" for 9,50 €).
 - First measurement (a 12-page menu): 12 chunks, all prices correct, ~25 s and ~$0.007. It is done again only when the PDF changes.
 
 **Chunking (decided in M3):** one chunk per section of the Markdown.
-- A section starts at a level 1–3 heading; on a menu these are the courses. The heading path ("Il menù › Antipasti") is the chunk's heading.
+- A section starts at a level 1–3 heading; on a menu these are the courses. The heading path ("Menu › Starters") is the chunk's heading.
 - Smaller headings (a dish) stay attached to the paragraphs that follow them: a dish is never separated from its price.
 - A section over **~400 tokens** is split between blocks, with no overlap; every piece keeps the same heading. A section under ~30 tokens is merged into the next one.
 - A short section merged into the next one brings its heading along in bold, so it stays searchable, and the section that receives it repeats its own: without this, a wine from the "Calici" section ended up in the list of starters.
@@ -212,12 +212,12 @@ modules/<name>/
 - **City filter:** if the question names the city or another name of a known location (`findMentionedLocations`, whole-word comparison, no model), only the restaurants with that location are searched, and of these only the chunks of that location or valid for the whole restaurant. A city with no known locations doesn't filter. A site whose locations are unknown doesn't appear in questions about a city. Once the city is found, its name is removed from the search text (`withoutPlaces`), not from the reranker's: otherwise contact pages ranked above menus.
 - **How it searches (decided in M4):**
   1. the question's vector is computed outside any transaction;
-  2. in a read-only transaction: vector search (HNSW, cosine distance, iterative scan `relaxed_order` and `ef_search` 100, so the filters don't remove results) and Italian full-text search, 40 candidates each. In the full-text search the question's words are joined with **OR**: with AND, a question like "quanto costa la pizza fritta?" would find nothing, because "costa" is not in the text;
+  2. in a read-only transaction: vector search (HNSW, cosine distance, iterative scan `relaxed_order` and `ef_search` 100, so the filters don't remove results) and Italian full-text search, 40 candidates each. In the full-text search the question's words are joined with **OR**: with AND, a question like "how much does the fried pizza cost?" would find nothing, because "cost" is not in the text;
   3. **Reciprocal Rank Fusion** (k = 60) over the two rankings: only the position counts, because similarity and text score are not comparable;
   4. **duplicates** are removed: nearly identical texts from the same site (contacts and reviews repeated on every page), except those from different locations or with different numbers;
   5. the top 20 go to the **reranker** (`cohere/rerank-5-pro` through OpenRouter, 2 s timeout), which returns at most 10. If the reranker fails the fusion order is kept, without the cutoff, and a warning is logged: a slightly less precise answer is better than none;
   6. **cutoff:** only chunks with at least **half the top score** go to the LLM. Reranker scores vary a lot from question to question (the right chunk can score 0.2 or 0.8), so a fixed threshold would cut correct answers. If even the best chunk is below **0.15**, the site doesn't have the answer and no chunk goes to the LLM: the chat can then say it doesn't know. On the evaluation set, the best chunk scores 0.008–0.093 for questions with no answer and at least 0.199 for those with one;
-  7. **per-restaurant limit:** if the question names no restaurant (`questionScope`, comparison on the name without words such as "ristorante" or "trattoria") and concerns several sites, the LLM gets at most **3 chunks per restaurant**, and the 10 places are handed out in rounds: each one's best first. The limit already applies to the candidates (4 per restaurant, up to 32 for the reranker): applied only at the end, the big sites would already have pushed out the others. Without it, "Dove posso mangiare a Pescara?" gave 9 chunks out of 10 from the same site;
+  7. **per-restaurant limit:** if the question names no restaurant (`questionScope`, comparison on the name without words such as "ristorante" or "trattoria") and concerns several sites, the LLM gets at most **3 chunks per restaurant**, and the 10 places are handed out in rounds: each one's best first. The limit already applies to the candidates (4 per restaurant, up to 32 for the reranker): applied only at the end, the big sites would already have pushed out the others. Without it, "Where can I eat in Pescara?" gave 9 chunks out of 10 from the same site;
   8. if the active index belongs to a different model from the question's, the search refuses to run: vectors from different models are not comparable.
 - **Evaluation:** `bun run eval:retrieval` runs a fixed set of questions (`eval/retrieval/questions.local.json`) and compares the four strategies (vectors only, text only, hybrid, hybrid + rerank) on @1, @3, @10 and MRR. The metrics are computed on what would go to the LLM, after the cutoff.
 
@@ -243,25 +243,25 @@ A single module, organised in two subfolders:
 
 **How it answers a question:**
 1. it saves the question and the empty answer in `streaming` (consecutive seq, lock on the conversation);
-2. **rewriting** (only from the second message): the model turns the latest question and the last 6 messages into `{query, keywords, properNouns}` with structured output. Budget 2.5 s; if it runs over or fails, the search uses the question plus the user's previous question (fallback). The rewritten question is used for the search and also goes to the answering model, next to the original one: with only "e Taverna 12?" after a question about hours, it answered for today only. Failed or interrupted answers don't enter the history;
+2. **rewriting** (only from the second message): the model turns the latest question and the last 6 messages into `{query, keywords, properNouns}` with structured output. Budget 2.5 s; if it runs over or fails, the search uses the question plus the user's previous question (fallback). The rewritten question is used for the search and also goes to the answering model, next to the original one: with only "and Taverna 12?" after a question about hours, it answered for today only. Failed or interrupted answers don't enter the history;
 3. hybrid **search** + rerank: vectors and reranker on `query`, full-text search on query + keywords + proper nouns;
 4. streamed **answer**: recent history + a message with date and time, location cards, excerpts (restaurant, location, header, text; no numbers or URLs) and the question. The prompt asks the model to answer only from the cards and excerpts, naturally, without naming sources or adding references, and to start with "Non trovo questa informazione…" when the information is missing. Answers in the history are stripped of markers: those saved with prompts v1–v2 contained them, and the model ended up comparing old numbers with new excerpts. If the search finds nothing, the model receives "Testi dai siti: nessuno";
 5. **sources:** the pages of the excerpts given to the model, in ranking order. If the model says the information isn't there, or wrote nothing, the answer has no sources;
 6. **saving** at the end of the answer, in one transaction: text, status, search request, prompt, models, tokens, timings of each step and sources (`message_citations`, with `marker` = position in the ranking). URL and header are copied, so the source stays readable even after the chunk is gone (`chunk_id` becomes null).
 
 **Location cards (prompts v9–v14):**
-- In questions about several restaurants the model receives each location's card (address, cuisine types, hours for the seven days, notes): all of them, or only those of the named city. If the question names a restaurant, only that restaurant's. It also receives the date and time, for "stasera" (tonight). Without the cards "Quali ristoranti di pesce sono aperti la domenica?" had no correct answer: the hours were not among the 10 excerpts.
-- If the question asks about a day or a moment ("domenica", "lunedì sera", "adesso") or a cuisine type, code splits the locations into open, to be checked and closed (`askedTime`, `openAt`, `withAskedCuisine`): left to the model, the comparison went wrong even with the right hours in front of it.
-- When looking for a restaurant by cuisine type ("ristoranti di pesce", `asksVenueByCuisine`) the text search is also limited to the locations that declare it: a text about the hours of an Abruzzese restaurant was enough to make it appear among the seafood restaurants. For a dish ("chi fa la frittura di pesce?") the search covers everything.
+- In questions about several restaurants the model receives each location's card (address, cuisine types, hours for the seven days, notes): all of them, or only those of the named city. If the question names a restaurant, only that restaurant's. It also receives the date and time, for "tonight". Without the cards "Which seafood restaurants are open on Sundays?" had no correct answer: the hours were not among the 10 excerpts.
+- If the question asks about a day or a moment ("Sunday", "Monday evening", "now") or a cuisine type, code splits the locations into open, to be checked and closed (`askedTime`, `openAt`, `withAskedCuisine`): left to the model, the comparison went wrong even with the right hours in front of it.
+- When looking for a restaurant by cuisine type ("seafood restaurants", `asksVenueByCuisine`) the text search is also limited to the locations that declare it: a text about the hours of an Abruzzese restaurant was enough to make it appear among the seafood restaurants. For a dish ("who makes fried fish?") the search covers everything.
 - Closed locations are listed to the model only if none is open, if there is a single restaurant or if the question is about a cuisine type (v13): there they are few, while in a long list the model mixed them up with the open ones.
 - A question about hours that names no day gets the whole week, closing days included (v14).
 - The cards cost about 130 tokens per location: with hundreds of locations they will have to be filtered first.
 
 **Locations in the answer (prompts v5–v8):**
-- Each excerpt carries its location, and if the question names a city the model also gets the list of matching locations with their addresses. Without the list, "dove mangio a Pescara?" forgot the locations whose contact details were not among the 10 excerpts.
+- Each excerpt carries its location, and if the question names a city the model also gets the list of matching locations with their addresses. Without the list, "where can I eat in Pescara?" forgot the locations whose contact details were not among the 10 excerpts.
 - For a location with no excerpts it gives only the name and address (v6): before, it said the site was not available.
 - If the answer covers several restaurants, one line each with only what was asked (v7).
-- The model sees only part of each site, so it may not say "il sito non indica" ("the site doesn't say") or infer a no from missing data (v8).
+- The model sees only part of each site, so it may not say "the site doesn't say" or infer a no from missing data (v8).
 
 **SSE events:** `start` (message ids) → `sources` (search request and excerpts given to the model) → `delta` (pieces of text) → `done` (status, pages to show as sources, timings).
 
@@ -288,7 +288,7 @@ Results (2026-12-23):
 - **First measurement:** 138 correct answers out of 144 (96%), median wait 2.7 s.
 - **After fixing the hours (prompt v14):** 146 out of 147 with the code checks only; the judge has not been run again on the whole set.
 
-A full run needs about $2 of available credit on OpenRouter: with less, parallel calls are rejected and the case is reported as "la chat non ha risposto" ("the chat did not answer"). The expected answers come from the saved texts of the sites: if a site changes, they must be updated.
+A full run needs about $2 of available credit on OpenRouter: with less, parallel calls are rejected and the case is reported as not answered. The expected answers come from the saved texts of the sites: if a site changes, they must be updated.
 
 Which restaurants to index is a local choice: the question sets name them, so they are git-ignored (`eval/**/*.local.json`). The repository has a small example of each, about an invented restaurant; the commands use it when there is no local set.
 
@@ -355,7 +355,7 @@ Guarantee: **at-least-once**, with a recovery delay of a few minutes in the rare
 | Retrieval filters | inside the SQL query | Post-filtering lowers recall |
 | Active version | owned by `documents`, activated through `activateVersion` | A single owner applies the life cycle rules |
 | Context in the chunks | header with restaurant, page and section before embedding | An isolated chunk doesn't say which restaurant it refers to |
-| Chunks | one per section, split over ~400 tokens, no overlap | A question like "che antipasti avete?" finds the whole course in one chunk |
+| Chunks | one per section, split over ~400 tokens, no overlap | A question like "which starters do you have?" finds the whole course in one chunk |
 | Embedding model | `openai/text-embedding-3-small` through OpenRouter, 1536 dimensions | Cheap, multilingual, below the HNSW index's limit of 2000 dimensions |
 | Search | hybrid (vectors + text in OR) with RRF, then rerank with `cohere/rerank-5-pro` | The best variant on the evaluation set; text recovers exact names ("vini"), the reranker fixes the order |
 | Chat models | `anthropic/claude-haiku-5.5` for rewriting and answering, configurable | Cheap and fast; a stronger answering model only takes a change of `ANSWER_MODEL` |
@@ -373,7 +373,7 @@ Guarantee: **at-least-once**, with a recovery delay of a few minutes in the rare
 
 - **Questions with precise constraints:** for a day, lunch, dinner and "now" there are the cards. For an exact time ("aperto dopo le 22", open after 10 pm) the model reads the hours from the cards, with no calculation in code. For **prices** ("sotto i 20 €", under €20) the result is still *best effort*: embeddings don't compare numbers, and if the right chunk isn't among those selected the LLM doesn't see it.
 - **Hours the site doesn't give:** the location stays "to be checked". "Dinner only" with no times has no field in the card either; it goes in the note.
-- **Content that depends on the date** (e.g. "Oggi, giovedì: 12:00–16:30" computed by the site's JavaScript): the page's hash changes at every crawl even if the site wasn't edited, so each recrawl creates an extra version. We accept it: it costs little (one page reprocessed per week per site), and filtering these parts could also hide a real change of hours. Seen on the first real site we tested.
+- **Content that depends on the date** (e.g. "Today, Thursday: 12:00–16:30" computed by the site's JavaScript): the page's hash changes at every crawl even if the site wasn't edited, so each recrawl creates an extra version. We accept it: it costs little (one page reprocessed per week per site), and filtering these parts could also hide a real change of hours. Seen on the first real site we tested.
 - **Content in images** (photographed menus, posters): it doesn't enter the knowledge base. PDF menus do: a multimodal model reads them. Files over 20 MB are skipped.
 
 ## 8. Designed but not built yet
@@ -389,5 +389,5 @@ Guarantee: **at-least-once**, with a recovery delay of a few minutes in the rare
 
 - The allergen legend can end up in a different chunk from the dishes.
 - For one location there is still a menu from 2024.
-- The rewrite sometimes carries over the city from the previous question ("e Taverna 12?" after a restaurant in Chieti becomes "Taverna 12 a Chieti").
+- The rewrite sometimes carries over the city from the previous question ("and Taverna 12?" after a restaurant in Chieti becomes "Taverna 12 in Chieti").
 - For one restaurant the answer sometimes presents as a WhatsApp number the one the site gives for enquiries.

@@ -33,7 +33,7 @@ record("pg + pgvector", vecRows[0].distance === 1, `distanza coseno = ${vecRows[
 const app = Fastify();
 
 // A page that builds its content only through JavaScript, like Wix sites.
-app.get("/ristorante", async (_req, reply) => {
+app.get("/restaurant", async (_req, reply) => {
   // Without a charset Chromium reads UTF-8 as Windows-1252 ("ragù" → "ragÃ¹").
   reply.type("text/html; charset=utf-8").send(`<!doctype html><html><head><title>Trattoria Spike</title></head>
     <body><nav>Home | Menu | Contatti</nav><main id="app"></main>
@@ -72,8 +72,8 @@ app.post<{ Body: { url: string } }>("/crawl", async (req, reply) => {
 });
 
 await app.listen({ port: PORT, host: "127.0.0.1" });
-const health = await fetch(`http://127.0.0.1:${PORT}/ristorante`);
-record("fastify listen", health.status === 200, `GET /ristorante → ${health.status}`);
+const health = await fetch(`http://127.0.0.1:${PORT}/restaurant`);
+record("fastify listen", health.status === 200, `GET /restaurant → ${health.status}`);
 
 // ---- SSE ----
 const sse = await fetch(`http://127.0.0.1:${PORT}/sse`);
@@ -109,7 +109,7 @@ const started = performance.now();
 const enqueue = await fetch(`http://127.0.0.1:${PORT}/crawl`, {
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ url: `http://127.0.0.1:${PORT}/ristorante` }),
+  body: JSON.stringify({ url: `http://127.0.0.1:${PORT}/restaurant` }),
 });
 const { jobId } = (await enqueue.json()) as { jobId: string };
 record("fastify → BullMQ enqueue", enqueue.status === 202, `202 Accepted, job ${jobId}`);

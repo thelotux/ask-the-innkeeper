@@ -3,13 +3,13 @@
   "cases": [
     {
       "id": "pozzo-domenica",
-      "category": "orari",
+      "category": "hours",
       "turns": ["La Trattoria Del Pozzo è aperta la domenica?"],
       "all": [["domenica", "dom"], "apert*"]
     },
     {
       "id": "pozzo-prezzo",
-      "category": "conversazioni",
+      "category": "conversations",
       "turns": ["La Trattoria Del Pozzo ha la carbonara?", "e quanto costa?"],
       "all": ["€12"],
       "none": ["Non trovo questa informazione"]

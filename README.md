@@ -6,7 +6,7 @@ A restaurant guide you can ask in plain language. Like the innkeeper, it only kn
 
 A complete RAG system, from crawling to answer evaluation. It reads restaurant websites, keeps them up to date and answers questions such as "which seafood restaurants are open on Sunday?" **using only what those sites say**, listing the pages behind each answer.
 
-It currently covers 13 Italian restaurants (21 locations, about 190 pages). The sites, the questions and the answers are in Italian. This is a learning project that runs locally and is not production-ready yet (see [Limitations](#limitations)).
+It currently covers 13 Italian restaurants (21 locations, about 190 pages). The sites and the answers are in Italian; questions also work in English. This is a learning project that runs locally and is not production-ready yet (see [Limitations](#limitations)).
 
 **Stack:** TypeScript on Bun, Fastify, Supabase (PostgreSQL with pgvector and full-text search, Storage), Drizzle ORM, Redis and BullMQ, Playwright, models through OpenRouter. A modular monolith with two processes: API and worker.
 
@@ -122,7 +122,7 @@ From the terminal, the answer arrives as server-sent events (`start`, `sources`,
 ```bash
 curl -s -X POST -H "authorization: Bearer $ADMIN_API_TOKEN" http://127.0.0.1:3000/conversations
 curl -N -X POST -H "authorization: Bearer $ADMIN_API_TOKEN" -H 'content-type: application/json' \
-  --data '{"question":"quali sono gli antipasti?"}' http://127.0.0.1:3000/conversations/<id>/messages
+  --data '{"question":"which seafood restaurants are open on Sunday?"}' http://127.0.0.1:3000/conversations/<id>/messages
 ```
 
 ### Search and evaluation
@@ -130,12 +130,12 @@ curl -N -X POST -H "authorization: Bearer $ADMIN_API_TOKEN" -H 'content-type: ap
 These commands make paid calls to OpenRouter, except `reindex --dry-run`. The restaurants and the questions behind the results above are a local choice and are not in the repository. To evaluate your own, write `eval/chat/cases.local.json` and `eval/retrieval/questions.local.json` (git-ignored) in the format of the examples next to them, which are about an invented restaurant.
 
 ```bash
-bun run search "che vini avete?"      # --strategy dense|sparse|hybrid|hybrid-rerank, --top 10
-bun run reindex --all --dry-run       # what would change if saved pages were processed again
-bun run extract-locations --all       # extract the locations again (the worker does it on its own)
-bun run eval:retrieval --details      # @1, @3, @10 and MRR for each search strategy
-bun run eval:chat                     # chat answers, 3 times per case (49 cases: about 2 minutes and $1)
-bun run eval:chat --only elenchi --runs 1 --no-judge   # one group of cases, code checks only
+bun run search "which wines do you have?"  # --strategy dense|sparse|hybrid|hybrid-rerank, --top 10
+bun run reindex --all --dry-run            # what would change if saved pages were processed again
+bun run extract-locations --all            # extract the locations again (the worker does it on its own)
+bun run eval:retrieval --details           # @1, @3, @10 and MRR for each search strategy
+bun run eval:chat                          # chat answers, 3 times per case (49 cases: about 2 minutes and $1)
+bun run eval:chat --only lists --runs 1 --no-judge   # one group of cases, code checks only
 ```
 
 ## Development

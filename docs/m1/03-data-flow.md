@@ -49,7 +49,7 @@ User ──POST /conversations/:id/messages──► API
 
 1. The client sends the question. The API checks the token (from M6, also that the conversation belongs to the user), saves the user's message and creates the answer message with status `streaming`.
 2. **Rewriting the question.** A fast model (`REWRITE_MODEL`, currently Haiku 5.5 as for the answer, but without reasoning) receives the recent history and the new question. It does one thing: it produces the **search request**, as validated structured output:
-   - `query`: the question made self-contained. «E quale costa meno?» ("And which one is cheaper?") becomes, for example, «Quale ristorante di pesce a Pescara ha i prezzi più bassi?»;
+   - `query`: the question made self-contained. "And which one is cheaper?" becomes, for example, "Which seafood restaurant in Pescara has the lowest prices?";
    - `keywords`: keywords for the full-text part of the hybrid search;
    - `properNouns`: proper nouns (restaurants, areas, dishes), which semantic search tends to miss and full-text search finds well.
 

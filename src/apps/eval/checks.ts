@@ -12,7 +12,7 @@ const termSchema = z.string().min(1);
 
 export const chatCaseSchema = z.object({
   id: z.string().min(1),
-  category: z.enum(["fatti", "orari", "elenchi", "confronti", "conversazioni", "senza risposta"]),
+  category: z.enum(["facts", "hours", "lists", "comparisons", "conversations", "no answer"]),
   /** The questions of a conversation, in order; the answer to the last one is evaluated. */
   turns: z.array(z.string().min(1)).min(1),
   /** All of these must appear; a list means "at least one of these". */
