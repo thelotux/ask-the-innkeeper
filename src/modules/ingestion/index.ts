@@ -34,6 +34,7 @@ export {
   locationExtractionInput,
   pageHeadings,
   type SitePage,
+  withDistinctAliases,
   withRestaurantName,
 } from "./domain/location-extraction";
 export { pdfTextLayer } from "./domain/pdf-to-markdown";

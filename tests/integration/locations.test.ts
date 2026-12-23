@@ -301,9 +301,9 @@ describe("sedi di un ristorante", () => {
 
     const places = await findMentionedLocations(db, `quanto costano gli arrosticini a ${SUD}?`);
     expect(places.map((p) => p.name)).toEqual([`Catena ${SUD}`]);
-    expect((await findMentionedLocations(db, `e alle betulle ${tag}?`)).map((p) => p.city)).toEqual([
-      SUD,
-    ]);
+    expect((await findMentionedLocations(db, `e alle betulle ${tag}?`)).map((p) => p.city)).toEqual(
+      [SUD],
+    );
 
     const result = await search({ db, embedder }, "quanto costano gli arrosticini", {
       strategy: "hybrid",

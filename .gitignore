@@ -9,3 +9,6 @@ coverage/
 supabase/.branches
 supabase/.temp
 crawl-output/
+
+# Evaluation questions about the restaurants chosen locally
+eval/**/*.local.json

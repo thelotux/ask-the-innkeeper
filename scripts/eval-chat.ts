@@ -21,7 +21,10 @@ import { inArray } from "drizzle-orm";
 import { type ChatCase, chatCasesSchema, checkAnswer } from "../src/apps/eval/checks";
 import { type JudgeProblem, judgeAnswer } from "../src/apps/eval/judge";
 
-const CASES_FILE = "eval/chat/cases.json";
+/** The local set (git-ignored) if there is one, otherwise the example. */
+const CASES_FILE = (await Bun.file("eval/chat/cases.local.json").exists())
+  ? "eval/chat/cases.local.json"
+  : "eval/chat/cases.json";
 const CONCURRENCY = 8;
 
 const args = process.argv.slice(2);

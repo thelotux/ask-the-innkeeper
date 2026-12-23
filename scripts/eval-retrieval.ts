@@ -42,7 +42,11 @@ type Expected = z.infer<typeof evalSetSchema>["questions"][number]["expected"][n
 const STRATEGIES: SearchStrategy[] = ["dense", "sparse", "hybrid", "hybrid-rerank"];
 const args = process.argv.slice(2);
 const details = args.includes("--details");
-const file = args.find((a) => !a.startsWith("--")) ?? "eval/retrieval/example.json";
+/** The local set (git-ignored) if there is one, otherwise the example. */
+const defaultFile = (await Bun.file("eval/retrieval/questions.local.json").exists())
+  ? "eval/retrieval/questions.local.json"
+  : "eval/retrieval/example.json";
+const file = args.find((a) => !a.startsWith("--")) ?? defaultFile;
 
 const evalSet = evalSetSchema.parse(JSON.parse(await Bun.file(file).text()));
 

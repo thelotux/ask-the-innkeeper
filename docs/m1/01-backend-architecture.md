@@ -194,10 +194,10 @@ modules/<name>/
 
 **Reprocessing:** if the cleaning or chunking rules change, `bun run reindex <url> | --all` rebuilds text, chunks and vectors of the active versions from the saved files, without a crawl; `--dry-run --lines` first shows the lines that would change. The version stays active and the chunks are replaced in one transaction. PDFs are not transcribed again.
 
-**Locations (decided after adding the first restaurant with several):** a model (`LOCATION_MODEL`, default Haiku 5.5, prompt `location-extraction@5`) reads the site's indexed text, 2,500 characters per page with the home page first, and returns the name, town, address and other names of each location. It costs less than $0.005 per site.
+**Locations (decided after adding the first restaurant with several):** a model (`LOCATION_MODEL`, default Haiku 5.5, prompt `location-extraction@6`) reads the site's indexed text, 2,500 characters per page with the home page first, and returns the name, town, address and other names of each location. It costs less than $0.005 per site.
 - **When:** the `extract` job (queue `locations`, `jobId = sourceId`) starts when the site is idle: crawl closed and no versions left to process. Both the crawl and the ingestion workers check this, and whichever finishes last queues the job. A crawl with nothing new doesn't queue it, unless the site has never had locations. To run it by hand: `bun run extract-locations <url> | --all`.
 - **Hours and cuisine:** the same call extracts the cuisine types and the opening hours day by day. The passages about hours from every page go at the top of the message, because they are often at the bottom of a page, beyond the cut. When pages contradict each other the most detailed one wins, and the other goes in a note.
-- **Corrections in code:** the model doesn't always give the same result, so two rules don't depend on it: a location's name always contains the restaurant's (`withRestaurantName`), and "pesce" (seafood) only counts as the main cuisine (`cleanCuisine`).
+- **Corrections in code:** the model doesn't always give the same result, so three rules don't depend on it: a location's name always contains the restaurant's (`withRestaurantName`), two locations in the same town always have another name to tell them apart, if the site gives one (`withDistinctAliases`), and "pesce" (seafood) only counts as the main cuisine (`cleanCuisine`).
 - **Why not Google Places:** with billing in the European Economic Area, the permitted uses are a closed list that doesn't include a restaurant guide, and opening hours can't be stored (terms read on 2026-12-22). OpenStreetMap has the hours of only 3 of our restaurants.
 - **Which location a chunk belongs to:** cities and other names are looked up in the URL, page title and section heading, never in the content. Another name ("Stella Polare") wins over the city; between two locations in the same city, the one without other names wins. No match, or more than one: the chunk applies to the whole restaurant (`location_id` null). With a single location they all stay null.
 - Locations and assignments are replaced in one transaction. If the model fails, the old ones stay. New pages immediately get their location from the known ones.
@@ -217,7 +217,7 @@ modules/<name>/
   6. **cutoff:** only chunks with at least **half the top score** go to the LLM. Reranker scores vary a lot from question to question (the right chunk can score 0.2 or 0.8), so a fixed threshold would cut correct answers. If even the best chunk is below **0.15**, the site doesn't have the answer and no chunk goes to the LLM: the chat can then say it doesn't know. On the evaluation set, the best chunk scores 0.008–0.093 for questions with no answer and at least 0.199 for those with one;
   7. **per-restaurant limit:** if the question names no restaurant (`questionScope`, comparison on the name without words such as "ristorante" or "trattoria") and concerns several sites, the LLM gets at most **3 chunks per restaurant**, and the 10 places are handed out in rounds: each one's best first. The limit already applies to the candidates (4 per restaurant, up to 32 for the reranker): applied only at the end, the big sites would already have pushed out the others. Without it, "Dove posso mangiare a Pescara?" gave 9 chunks out of 10 from the same site;
   8. if the active index belongs to a different model from the question's, the search refuses to run: vectors from different models are not comparable.
-- **Evaluation:** `bun run eval:retrieval` runs a fixed set of questions (`eval/retrieval/`) and compares the four strategies (vectors only, text only, hybrid, hybrid + rerank) on @1, @3, @10 and MRR. The metrics are computed on what would go to the LLM, after the cutoff.
+- **Evaluation:** `bun run eval:retrieval` runs a fixed set of questions (`eval/retrieval/questions.local.json`) and compares the four strategies (vectors only, text only, hybrid, hybrid + rerank) on @1, @3, @10 and MRR. The metrics are computed on what would go to the LLM, after the cutoff.
 
   First measurement (2026-12-18), 20 questions with an answer and 5 without, on the trattoria's site:
 
@@ -277,7 +277,7 @@ A single module, organised in two subfolders:
 **Test page:** `GET /chat` serves a single HTML file (`apps/api/web/chat.html`, JavaScript with no build step) to chat from the browser and see each answer's diagnostics. It is on the same origin as the API, so there is no CORS; the page is public, the routes it calls require the token. A real frontend will replace it when needed.
 
 ### Answer evaluation (M7)
-`bun run eval:chat` asks the chat real questions (`eval/chat/cases.json`, 49 cases over the 13 restaurants: facts, hours, lists, comparisons, conversations, questions with no answer) and repeats each case 3 times, because the same error may appear in only some of the answers. An answer is correct if it passes two exams:
+`bun run eval:chat` asks the chat real questions (49 cases over the 13 restaurants, in `eval/chat/cases.local.json`: facts, hours, lists, comparisons, conversations, questions with no answer) and repeats each case 3 times, because the same error may appear in only some of the answers. An answer is correct if it passes two exams:
 1. **code checks** (`apps/eval/checks.ts`): what must be there and what must not. They find incomplete lists and misplaced restaurants;
 2. **a judge model** (`apps/eval/judge.ts`, `JUDGE_MODEL`, Sonnet 5.6: more capable than the answering one): it compares the answer with the same material given to the chat and reports invented facts, contradictions and off-topic answers. It must quote the exact words of the answer: if the quote isn't there, the report is discarded.
 
@@ -287,6 +287,8 @@ Results (2026-12-23):
 - **After fixing the hours (prompt v14):** 146 out of 147 with the code checks only; the judge has not been run again on the whole set.
 
 A full run needs about $2 of available credit on OpenRouter: with less, parallel calls are rejected and the case is reported as "la chat non ha risposto" ("the chat did not answer"). The expected answers come from the saved texts of the sites: if a site changes, they must be updated.
+
+Which restaurants to index is a local choice: the question sets name them, so they are git-ignored (`eval/**/*.local.json`). The repository has a small example of each, about an invented restaurant; the commands use it when there is no local set.
 
 ## 4. Codebase rules
 

@@ -14,6 +14,7 @@ import {
   LOCATION_EXTRACTION_PROMPT,
   locationExtractionInput,
   type SitePage,
+  withDistinctAliases,
   withRestaurantName,
 } from "../domain/location-extraction";
 import { chunks } from "../infra/schema";
@@ -126,7 +127,10 @@ export async function extractLocations(
 
   // Two identical locations (same town and name) are a duplicate from the model.
   const seen = new Set<string>();
-  const named = value.locations.map((l) => withRestaurantName(source.restaurantName, l));
+  const named = withDistinctAliases(
+    source.restaurantName,
+    value.locations.map((l) => withRestaurantName(source.restaurantName, l)),
+  );
   const unique = named.filter((l) => {
     const key = `${l.city.toLowerCase()}|${l.name.toLowerCase()}`;
     if (seen.has(key)) return false;

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { cleanCuisine, locationExtractionInput, withRestaurantName } from "@modules/ingestion";
+import {
+  cleanCuisine,
+  locationExtractionInput,
+  withDistinctAliases,
+  withRestaurantName,
+} from "@modules/ingestion";
 
 const place = (name: string, city: string, aliases: string[] = []) => ({ name, city, aliases });
 
@@ -23,6 +28,19 @@ describe("nome di una sede", () => {
       const location = place(name, "Chieti");
       expect(withRestaurantName("Osteria Lume RIVA9", location)).toBe(location);
     }
+  });
+
+  test("due sedi nello stesso comune: l'altro nome diventa alias se il modello lo dimentica", () => {
+    const main = place("RIVA9 Pescara", "Pescara");
+    const elsewhere = place("RIVA9 Griglieria Vasto", "Vasto");
+    const other = place("RIVA9 Stella Polare Pescara", "Pescara");
+    const expected = { ...other, aliases: ["Stella Polare"] };
+    expect(withDistinctAliases("RIVA9", [main, elsewhere, other])).toEqual([
+      main,
+      elsewhere,
+      expected,
+    ]);
+    expect(withDistinctAliases("RIVA9", [main, expected])).toEqual([main, expected]);
   });
 });
 

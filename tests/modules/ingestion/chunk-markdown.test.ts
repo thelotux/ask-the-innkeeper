@@ -78,7 +78,9 @@ describe("intestazione di contesto", () => {
     expect(shortPageTitle("Il menù | Trattoria Del Pozzo", name)).toBe("Il menù");
     expect(shortPageTitle("La nostra storia - Trattoria Del Pozzo", name)).toBe("La nostra storia");
     // Home page: the restaurant's name comes before the separator, a slogan after it.
-    expect(shortPageTitle("Trattoria Del Pozzo | Trattoria e Griglieria dal 1950", name)).toBeNull();
+    expect(
+      shortPageTitle("Trattoria Del Pozzo | Trattoria e Griglieria dal 1950", name),
+    ).toBeNull();
     // A hyphen inside a word is not a separator.
     expect(shortPageTitle("Menu à-la-carte", name)).toBe("Menu à-la-carte");
     expect(shortPageTitle(null, name)).toBeNull();
