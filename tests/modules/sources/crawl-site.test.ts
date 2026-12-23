@@ -177,6 +177,20 @@ describe("crawlSite", () => {
     expect(report.skipped.rules).toBe(1);
   });
 
+  test("un redirect verso una pagina esclusa o vietata da robots.txt non si salva", async () => {
+    const site = fakeSite({
+      "https://x.it/": { links: ["/a", "/b"] },
+      "https://x.it/a": { redirectTo: "https://x.it/privacy-policy" },
+      "https://x.it/b": { redirectTo: "https://x.it/privato" },
+    });
+    const env = environment(site, {
+      loadRobots: async () => ({ ...allowAll, isAllowed: (url) => !url.includes("/privato") }),
+    });
+    const { report, pages } = await crawl(env);
+    expect(pages.map((p) => p.url)).toEqual(["https://x.it/"]);
+    expect(report.skipped).toMatchObject({ rules: 1, robots: 1 });
+  });
+
   test("identifica la pagina con l'URL finale dopo un redirect", async () => {
     const site = fakeSite({
       "https://x.it/": { links: ["/vecchio-menu", "/menu"] },

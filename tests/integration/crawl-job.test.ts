@@ -39,6 +39,7 @@ const site = {
   menu: "Carbonara 12 €",
   hasEvents: true,
   robotsStatus: 200,
+  menuStatus: 200,
 };
 
 beforeAll(async () => {
@@ -54,8 +55,13 @@ beforeAll(async () => {
       res.end("User-agent: *\nAllow: /\n");
     } else if (path === "/") {
       html(`<a href="/menu">Menu</a>${site.hasEvents ? '<a href="/eventi">Eventi</a>' : ""}`);
+    } else if (path === "/menu" && site.menuStatus !== 200) {
+      res.writeHead(site.menuStatus);
+      res.end();
     } else if (path === "/menu") {
-      html(`<p>${site.menu}</p>`);
+      html(`<p>${site.menu}</p><a href="/menu/pesce">Pesce</a>`);
+    } else if (path === "/menu/pesce") {
+      html("<p>Frittura 15 €</p>");
     } else if (path === "/eventi" && site.hasEvents) {
       html("<p>Serata jazz</p>");
     } else {
@@ -71,6 +77,7 @@ afterEach(async () => {
   site.menu = "Carbonara 12 €";
   site.hasEvents = true;
   site.robotsStatus = 200;
+  site.menuStatus = 200;
   if (createdSources.length === 0) return;
   const keys = await db
     .select({ key: documentVersions.storageKey })
@@ -145,13 +152,13 @@ describe("job di crawl", () => {
     const { run } = await crawlNow(sourceId, crawlDeps(events));
 
     expect(run?.status).toBe("completed");
-    expect(run?.pagesFound).toBe(3);
-    expect(run?.pagesChanged).toBe(3);
+    expect(run?.pagesFound).toBe(4);
+    expect(run?.pagesChanged).toBe(4);
     const [source] = await db.select().from(sources).where(eq(sources.id, sourceId));
     expect((await pagesOf(sourceId)).map((p) => p.url)).toEqual(
-      [source?.rootUrl ?? "", `${base}/eventi`, `${base}/menu`].sort(),
+      [source?.rootUrl ?? "", `${base}/eventi`, `${base}/menu`, `${base}/menu/pesce`].sort(),
     );
-    expect(events).toHaveLength(3);
+    expect(events).toHaveLength(4);
     expect(source?.lastCrawledAt).not.toBeNull();
   }, 60_000);
 
@@ -164,7 +171,7 @@ describe("job di crawl", () => {
     const events: DocumentVersionFetched[] = [];
     const { run } = await crawlNow(sourceId, crawlDeps(events));
 
-    expect(run?.pagesFound).toBe(2);
+    expect(run?.pagesFound).toBe(3);
     // The menu and the home page, which lost its "Eventi" link; /eventi is gone.
     expect(run?.pagesChanged).toBe(2);
     expect(run?.pagesRemoved).toBe(1);
@@ -172,6 +179,22 @@ describe("job di crawl", () => {
     const pages = await pagesOf(sourceId);
     expect(pages.find((p) => p.url === `${base}/eventi`)?.deletedAt).not.toBeNull();
     expect(pages.find((p) => p.url === `${base}/menu`)?.deletedAt).toBeNull();
+  }, 60_000);
+
+  test("un errore temporaneo su una pagina non nasconde quelle raggiungibili solo da lì", async () => {
+    const sourceId = await newSource();
+    await crawlNow(sourceId);
+
+    site.menuStatus = 503;
+    const temporary = await crawlNow(sourceId);
+    expect(temporary.run?.status).toBe("completed");
+    expect(temporary.run?.pagesRemoved).toBe(0);
+    expect((await pagesOf(sourceId)).every((p) => p.deletedAt === null)).toBe(true);
+
+    // A 404 instead is an answer: the page and those linked only from it are gone.
+    site.menuStatus = 404;
+    const gone = await crawlNow(sourceId);
+    expect(gone.run?.pagesRemoved).toBe(2);
   }, 60_000);
 
   test("un crawl già concluso non si riesegue (job doppione)", async () => {

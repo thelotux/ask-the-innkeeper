@@ -82,8 +82,8 @@ export interface MessageUsage {
 
 /**
  * A message. The assistant's starts as `streaming` and is written only once, at the end
- * (`completed`, `interrupted` if the client disconnects, `failed` if something breaks): tokens are
- * not saved one by one.
+ * (`completed`, `interrupted` if the client disconnects or the model stops before the end, `failed`
+ * if something breaks): tokens are not saved one by one.
  */
 export const messages = pgTable(
   "messages",

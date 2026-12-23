@@ -1,11 +1,22 @@
-import { type DocumentsDeps, markMissingPages, registerVersion } from "@modules/documents";
+import {
+  type DocumentsDeps,
+  markGonePages,
+  markMissingPages,
+  registerVersion,
+} from "@modules/documents";
 import type { Db } from "@platform/db/client";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createCrawlRules } from "../domain/crawl-rules";
 import { loadRobotsPolicy } from "../infra/robots";
 import { crawlRuns, sources } from "../infra/schema";
 import { loadSitemapUrls } from "../infra/sitemap";
-import { type CrawlLimits, type CrawlReport, crawlSite, DEFAULT_CRAWL_LIMITS } from "./crawl-site";
+import {
+  type CrawlFailure,
+  type CrawlLimits,
+  type CrawlReport,
+  crawlSite,
+  DEFAULT_CRAWL_LIMITS,
+} from "./crawl-site";
 import type { HttpGetText, PageFetcher } from "./ports";
 
 export interface RunCrawlDeps {
@@ -142,18 +153,19 @@ export async function runCrawl(
       return { outcome: "failed", reason };
     }
 
-    // Look for missing pages only if the crawl saw the whole site and found something. A page not
-    // downloaded because of a temporary error (timeout, 5xx) is not gone: it counts as "seen"; only
-    // 404 and 410 say it no longer exists.
+    // Pages not seen are gone only if the crawl saw the whole site. A temporary error (timeout, 5xx)
+    // on one page also hides the pages linked only from there, so in that case, and when the crawl
+    // was truncated, only the pages that answered 404 or 410 are removed.
     let pagesRemoved = 0;
-    if (!report.truncated && report.pageUrls.length > 0) {
-      const stillThere = report.failures
-        .filter((f) => f.status === undefined || !GONE.has(f.status))
-        .map((f) => f.url);
-      pagesRemoved = await markMissingPages(db, {
-        sourceId: run.sourceId,
-        seenUrls: [...report.pageUrls, ...stillThere],
-      });
+    if (report.pageUrls.length > 0) {
+      const isGone = (f: CrawlFailure) => f.status !== undefined && GONE.has(f.status);
+      const sawWholeSite = !report.truncated && report.failures.every(isGone);
+      pagesRemoved = sawWholeSite
+        ? await markMissingPages(db, { sourceId: run.sourceId, seenUrls: report.pageUrls })
+        : await markGonePages(db, {
+            sourceId: run.sourceId,
+            goneUrls: report.failures.filter(isGone).map((f) => f.url),
+          });
     }
 
     const failuresNote =

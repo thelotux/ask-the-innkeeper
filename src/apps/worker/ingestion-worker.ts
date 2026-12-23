@@ -38,7 +38,8 @@ export function createIngestionWorker(deps: IngestionWorkerDeps): Worker<Ingesti
       if (result.outcome === "active") {
         const { outcome: _, ...counts } = result;
         log.info(counts, "pagina indicizzata");
-      } else log.warn({ reason: result.reason }, `ingestion ${result.outcome}`);
+      } else if (result.outcome === "resumed") log.info("pagina già pronta, attivata");
+      else log.warn({ reason: result.reason }, `ingestion ${result.outcome}`);
       if (result.outcome !== "skipped") {
         await enqueueLocationsWhenIdle(deps, job.data.sourceId, { changed: true });
       }

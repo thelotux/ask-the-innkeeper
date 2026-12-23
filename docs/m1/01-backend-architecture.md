@@ -131,11 +131,11 @@ modules/<name>/
   - **Playwright for every page**, without trying a plain HTTP request first: a site has 5–20 pages, and the speed isn't worth a fragile rule for deciding when the browser is needed. Images, videos and fonts are blocked to load faster. PDFs are downloaded with `fetch` (headless Chromium doesn't open them as pages; on Bun, Playwright's HTTP client can't connect to sites, ECONNREFUSED even on example.com). Files over 20 MB are discarded.
   - **Limits:** at most 50 pages and depth 3 per site; at most 100 requests, so a site full of broken links doesn't keep the worker busy forever.
   - **Only information about the restaurant:** default exclusions on the path (blogs, news, CMS archives, dates in URLs except `/wp-content/uploads/`, technical areas, legal pages such as cookies, privacy, terms and conditions), and article sitemaps are skipped. Each site has `exclude_patterns` and `include_patterns` set by the admin; inclusions win, for example to re-enable a news section that contains the opening hours.
-  - **Good manners:** robots.txt following RFC 9309 (missing = everything allowed; unreachable or 5xx error = no crawl), one request at a time per site with a pause of at least 1 s (more if robots.txt asks for it, up to 10 s), user agent `InnkeeperBot`.
+  - **Good manners:** robots.txt following RFC 9309 (missing = everything allowed; unreachable or 5xx error = no crawl), the target of a redirect checked against the same rules, one request at a time per site with a pause of at least 1 s (more if robots.txt asks for it, up to 10 s), user agent `InnkeeperBot`.
   - **Same site:** `www.x.it` and `x.it` match; subdomains (e.g. `prenota.x.it`) don't.
   - **Bounded waits:** on Bun, Playwright sometimes loses a browser response and waits forever, even while closing (seen on 3 sites out of 10; the same sites worked when retried on their own). Each page has a maximum time of 50 s, then it is retried once with a new browser; closing waits 10 s at most. A crawl that doesn't download a single page is `failed`.
   - **Content hash:** of the visible text for HTML, of the bytes for PDFs. Pages are saved in UTF-8 whatever the original encoding was.
-  - **Missing pages:** only after a crawl that completed, was not truncated by the page limit and found at least one page; otherwise a page that wasn't visited would look removed. Only 404 and 410 say that a page no longer exists: a page not downloaded because of a timeout or a 5xx error stays.
+  - **Missing pages:** only after a crawl that completed, was not truncated by the page limit and found at least one page; otherwise a page that wasn't visited would look removed. Only 404 and 410 say that a page no longer exists. If even one page fails for a temporary error (timeout, 5xx), only the 404 and 410 pages are hidden: the pages linked only from the failed one were never visited. The cost: while a page keeps failing, removed pages with no 404 stay visible.
 - **Adding a site (decided in M2):** `POST /sources` → `createSource` (see Scenario A in [Data flow](03-data-flow.md)). Validation: http(s) URL (a domain without a scheme is taken as https), crawl rules that compile, recrawl interval from 1 hour to 1 year. The unique constraint on `site_key` blocks duplicates, even with simultaneous requests.
 - **Authentication until M6:** a **temporary admin token** (`ADMIN_API_TOKEN`, at least 32 characters) sent as `Authorization: Bearer <token>`. A hook in `platform/http/auth.ts` resolves the `RequestContext` (`userId`, `role`); the routes only check the role with `requireRole("admin")`. In M6 only the hook changes. If no token is configured, admin routes always return 401.
 - **Crawl job (decided in M2):**
@@ -151,7 +151,7 @@ modules/<name>/
 - **Life cycle of a version:** `fetched → processing → ready → active → superseded`, with `failed` as an exit.
 - **Key public API:**
   - `registerVersion(...)`: saves a new version of a page and, **after the commit**, publishes the `DocumentVersionFetched` event;
-  - `activateVersion(versionId)`: the only way to make a version searchable. It rejects versions that are not `ready`. When it activates v2, v1 becomes `superseded` in the same transaction.
+  - `activateVersion(versionId)`: the only way to make a version searchable. It rejects versions that are not `ready`. When it activates v2, v1 becomes `superseded` in the same transaction. If v2 is already active when v1 finishes late, v1 becomes `superseded` without ever being active.
 - **Version rules (decided in M2):**
   - **Comparison with the last version that has not failed.** If the last one is `failed` and the content is identical, a new version is still created: ingestion retries on its own at the next crawl. A page that always fails for a stable reason (e.g. a corrupt PDF) produces one failed version per crawl: at one crawl a week, that is a small and visible cost.
   - **The last 10 versions of each page are kept.** The clean-up (`pruneOldVersions`, not scheduled yet: see section 8) deletes the rows and files of the older ones, but only if they are finished (`superseded`, `failed`): never the active one or one being processed. Rows first, then files, so at worst some orphan files are left.
@@ -263,7 +263,7 @@ A single module, organised in two subfolders:
 
 **SSE events:** `start` (message ids) → `sources` (search request and excerpts given to the model) → `delta` (pieces of text) → `done` (status, pages to show as sources, timings).
 
-**Errors:** client disconnected → generation is cancelled and the text so far is saved as `interrupted`; model error → `failed`, with the error saved; API crash → reconciliation (every 5 minutes) marks as `failed` the answers stuck in `streaming` for more than 5 minutes. An answer with no text is saved as `failed`.
+**Errors:** client disconnected → generation is cancelled and the text so far is saved as `interrupted`; model stopped before the end (out of tokens) → also `interrupted`, with the reason saved, so half a list doesn't look complete; model error → `failed`, with the error saved; API crash → reconciliation (every 5 minutes) marks as `failed` the answers stuck in `streaming` for more than 5 minutes. An answer with no text is saved as `failed`.
 
 **Models:** `anthropic/claude-haiku-5.5` for both rewriting and answering (`REWRITE_MODEL`, `ANSWER_MODEL` in `.env`), through OpenRouter with `data_collection: deny`. On OpenRouter, Haiku 5.5 reasons at `medium` level by default; we set it for each call:
 - **Rewriting:** off (`reasoning: {enabled: false}`), because it has a 2.5 s budget.
@@ -322,7 +322,7 @@ Saving a downloaded page touches three systems (storage, Postgres, Redis), and o
 2. **A single Postgres transaction** writes the page (if new) and the version (`fetched`, storage key, content hash). Either everything is saved or nothing is.
 3. **After the commit**, `documents` publishes the `DocumentVersionFetched` event and the ingestion job is queued with `jobId = versionId` (BullMQ drops duplicates). If enqueueing fails it is logged and we carry on: step 4 takes care of it.
 4. **Reconciliation (thresholds decided in M2):** a periodic job every 5 minutes.
-   - Versions in `fetched` for more than 10 minutes, or in `processing` and created more than 30 minutes ago (ingestion takes seconds, minutes with embeddings): they are notified again. `startProcessing` accepts restarting from `processing`.
+   - Versions in `fetched` for more than 10 minutes, or in `processing` or `ready` and created more than 30 minutes ago (ingestion takes seconds, minutes with embeddings): they are notified again. From `processing` the job starts over; from `ready` only the activation is left.
    - CrawlRuns in `queued` for more than 10 minutes: they are queued again.
    - CrawlRuns in `running` for more than **1 hour** (a crawl takes about twenty minutes at most): the worker died and BullMQ gave up, so they become `failed`. Without this the site would be blocked forever, because it allows only one open crawl. The updates in `runCrawl` only apply to a crawl that is still open, so a job that is still alive doesn't reopen a crawl closed as stuck.
    - Queueing again is safe: if a job with the same id is still waiting or running, nothing happens; if it has already finished (BullMQ keeps finished jobs for a few days and would ignore the id), it is removed and queued again.
@@ -331,7 +331,7 @@ Saving a downloaded page touches three systems (storage, Postgres, Redis), and o
 
 `documents` knows neither `ingestion` nor BullMQ: it defines the event and an interface to publish it; `apps/worker` connects it to the `ingestion` queue.
 
-Guarantee: **at-least-once**, with a recovery delay of a few minutes in the rare case of a lost job. It follows that **ingestion is idempotent per `versionId`**: if it finds a version that is already `ready`, it does nothing. A version that runs out of retries becomes `failed`, a final state that reconciliation doesn't pick up: no endless loops on a page that can't be processed.
+Guarantee: **at-least-once**, with a recovery delay of a few minutes in the rare case of a lost job. It follows that **ingestion is idempotent per `versionId`**: if it finds a version that is already `active` it does nothing, and one left in `ready` is only activated. A version that runs out of retries becomes `failed`, a final state that reconciliation doesn't pick up: no endless loops on a page that can't be processed.
 
 **Rejected alternative: transactional outbox** (the event written in the same transaction, plus a relay to BullMQ). It only covers a loss between the commit and the enqueueing, while reconciliation also covers jobs lost by Redis or left among the failed ones. It also adds a table, a relay and polling.
 

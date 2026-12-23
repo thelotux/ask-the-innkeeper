@@ -64,7 +64,8 @@ export { ConversationNotFoundError };
  * One question in a conversation, from start to finish: save the question → rewrite → search →
  * stream the answer → save the answer and its citations.
  * `emit` receives the events for the client. If `signal` aborts (client disconnected), generation
- * stops and the text produced so far is saved as `interrupted`.
+ * stops and the text produced so far is saved as `interrupted`; the same if the model stops before
+ * the end (out of tokens).
  * Throws ConversationNotFoundError before emitting any event.
  */
 export async function answerQuestion(
@@ -228,17 +229,26 @@ export async function answerQuestion(
       reasoning: CHAT_SETTINGS.answerReasoning,
       signal: input.signal,
     });
+    let finishReason: string | null = null;
     for await (const event of stream) {
       if (event.type === "text") {
         if (timings.firstTokenMs === undefined) timings.firstTokenMs = elapsed();
         text += event.text;
         emit({ type: "delta", text: event.text });
-      } else if (event.usage) {
-        usage.answer = event.usage;
+      } else {
+        finishReason = event.finishReason;
+        if (event.usage) usage.answer = event.usage;
       }
     }
     // A model that finishes without writing anything (e.g. it ran out of tokens) has not answered.
     if (!text.trim()) throw new Error("il modello non ha prodotto testo");
+    // Out of tokens, or a stream cut short: half a list must not look like a whole one.
+    if (finishReason !== "stop") {
+      const error = new Error(`risposta troncata (${finishReason ?? "flusso chiuso in anticipo"})`);
+      deps.onWarning?.("risposta della chat incompleta", error);
+      await finish("interrupted", error);
+      return;
+    }
     await finish("completed");
   } catch (error) {
     if (input.signal.aborted) {

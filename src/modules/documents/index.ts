@@ -2,7 +2,7 @@
  * Public API of the documents module: the downloaded pages, their files and the life cycle of their
  * versions. Other modules and the apps import only from here.
  */
-export { markMissingPages } from "./application/mark-missing";
+export { markGonePages, markMissingPages } from "./application/mark-missing";
 export {
   type DocumentVersionFetched,
   noopVersionNotifier,
@@ -29,6 +29,7 @@ export {
 export {
   activateVersion,
   hasPendingVersions,
+  isReady,
   markFailed,
   markReady,
   startProcessing,

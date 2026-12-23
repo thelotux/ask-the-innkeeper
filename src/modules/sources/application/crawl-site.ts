@@ -190,6 +190,15 @@ export async function crawlSite(input: CrawlSiteInput): Promise<CrawlReport> {
         continue;
       }
       seen.add(finalUrl);
+      // The rules and robots.txt apply to where the redirect leads, not only to where it starts.
+      if (rules.skipReason(finalUrl)) {
+        report.skipped.rules++;
+        continue;
+      }
+      if (!(await robotsFor(finalUrl)).isAllowed(finalUrl)) {
+        report.skipped.robots++;
+        continue;
+      }
     }
     // The same page can be reached in two ways: a direct link and a redirect.
     if (delivered.has(finalUrl)) continue;

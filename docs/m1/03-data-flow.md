@@ -19,13 +19,13 @@ Worker: crawl ──► robots.txt, sitemaps, internal links (same domain)
           after the commit ──► "ingestion" queue (jobId = versionId)
 Worker: ingestion ──► cleaning ──► chunks + context header ──► embeddings ──► activateVersion
 Worker: locations, once the site is idle ──► locations, cuisine and hours ──► chunks assigned to locations
-Worker: reconciliation (every 5 min) ──► requeues `queued` CrawlRuns and stuck `fetched`/`processing` versions
+Worker: reconciliation (every 5 min) ──► requeues `queued` CrawlRuns and stuck `fetched`/`processing`/`ready` versions
 ```
 
 1. `POST /sources` with the restaurant's name and the site's URL (`admin` role only). One transaction saves the site (`active`) and a `queued` CrawlRun; after the commit the API queues the crawl job with `jobId = crawlRunId`. The API responds right away with **`202 Accepted`**, `sourceId` and `crawlRunId`: the crawl is long and nobody should wait for it. **A site is added only once:** `site_key` (the host without `www.`, computed by the database) is unique, so `x.it`, `https://www.x.it/` and `http://x.it/menu` are the same site and the second request gets a **`409`** with the existing site's id, with no new crawl. This is why the route doesn't use the `Idempotency-Key` header: a double click or a retry gets the 409 with the same id.
 2. The worker takes the job and moves the **CrawlRun** to `running`, reads robots.txt and discovers the pages from the sitemaps and internal links, staying on the starting domain and respecting the rate limits.
 3. For each page: download with a headless browser (PDFs with `fetch`); file to storage; then `documents.registerVersion`, which writes the page and the `fetched` version in **a single transaction**; after the commit the ingestion is queued with `jobId = versionId`.
-4. Ingestion of each page: noise removal → chunks with a context header (restaurant, page, section) → embeddings → `activateVersion`. It is **idempotent per `versionId`**: if the version is already `ready` or `active`, it does nothing.
+4. Ingestion of each page: noise removal → chunks with a context header (restaurant, page, section) → embeddings → `activateVersion`. It is **idempotent per `versionId`**: if the version is already `active` it does nothing; if it was left in `ready`, it only activates it.
 5. At the end of the crawl the CrawlRun becomes `completed`, with the number of pages found and the errors. The site becomes searchable **page by page**, as the versions are activated.
 6. When the site is idle (crawl closed, no versions left to process) the `locations` job starts: a model extracts the **location cards** (address, cuisine, hours) from the text, and the chunks are assigned to their location.
 
@@ -93,8 +93,8 @@ rewrite → query embedding → hybrid search + RRF → reranking → first toke
    - **same:** only `last_seen_at` is updated; no version, no ingestion, no embedding cost;
    - **different:** v2 is created and ingestion starts. While it works, `active_version_id` still points to v1, so **retrieval only sees v1's chunks**;
    - **new page:** as in Scenario A;
-   - **missing page:** it is marked as deleted and leaves retrieval right away, but only if the crawl was complete; the content is kept.
-3. When ingestion is complete, `activateVersion` moves the pointer to v2 and marks v1 as `superseded`, **in one transaction**.
+   - **missing page:** it is marked as deleted and leaves retrieval right away, but only if the crawl was complete and no page failed for a temporary error (a 404 or 410 always counts); the content is kept.
+3. When ingestion is complete, `activateVersion` moves the pointer to v2 and marks v1 as `superseded`, **in one transaction**. An older version that finishes later never replaces a newer one.
 
 **Why we never see chunks from different versions:** retrieval is a single query that only takes chunks with `version_id = active_version_id`. A query sees the database at one precise instant, so it finds either all of v1 or all of v2, never a mix.
 
@@ -110,6 +110,7 @@ rewrite → query embedding → hybrid search + RRF → reranking → first toke
 | Latency | goal of 3 s to the first token, currently exceeded (3.5 s at the median); plan B for rewriting and reranking; timings saved on the message | Complete answers before fast ones; slow steps are visible and measured |
 | Saving the answer | in memory during streaming, written at the end | No write for each token |
 | Client disconnects | generation stopped, partial text saved as `interrupted` | No wasted tokens; the user finds what they had read |
+| Model runs out of tokens | partial text saved as `interrupted` | Half a list must not look complete |
 | Server crash during streaming | a job marks expired `streaming` messages as `failed` | No message stuck forever |
 | Page unchanged at a recrawl | no new version | No needless embedding costs |
 

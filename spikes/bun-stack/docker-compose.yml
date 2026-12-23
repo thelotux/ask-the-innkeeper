@@ -8,8 +8,8 @@ services:
       POSTGRES_PASSWORD: spike
       POSTGRES_DB: spike
     ports:
-      - "5440:5432"
+      - "127.0.0.1:5440:5432"
   redis:
     image: redis:7-alpine
     ports:
-      - "6390:6379"
+      - "127.0.0.1:6390:6379"

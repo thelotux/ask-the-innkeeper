@@ -7,6 +7,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   cleanTextKeyOf,
+  hasPendingVersions,
   listActiveVersions,
   noopVersionNotifier,
   registerVersion,
@@ -217,6 +218,17 @@ describe("ingestion dei PDF", () => {
     expect(saved[0]?.contextHeader).toBe("Prova · Menu › Il buon inizio (antipasti)");
   });
 
+  test("un nome di file con un % non valido resta com'è e il PDF si legge", async () => {
+    const versionId = await fetchedPdf("/menu-sconto-50%.pdf");
+    const requests: PdfReadRequest[] = [];
+    const pdfReader = fakePdfReader("# Menu\n\nCarbonara 12 €", requests);
+    const result = await ingestVersion({ ...deps(), pdfReader }, versionId, {
+      isLastAttempt: false,
+    });
+    expect(result.outcome).toBe("active");
+    expect(requests[0]?.filename).toBe("menu-sconto-50%.pdf");
+  });
+
   test("se il modello fallisce non si ripiega sul testo grezzo: all'ultimo tentativo la versione fallisce", async () => {
     const versionId = await fetchedPdf();
     const failing: PdfReader = {
@@ -364,6 +376,43 @@ describe("ingestion di una versione", () => {
     await ingestVersion(deps(), versionId, { isLastAttempt: false });
     const again = await ingestVersion(deps(), versionId, { isLastAttempt: false });
     expect(again.outcome).toBe("skipped");
+  });
+
+  test("una versione ferma in ready si rinotifica e il job la attiva senza rielaborarla", async () => {
+    const versionId = await fetchedPage(MENU);
+    // As if the worker had stopped between `markReady` and `activateVersion`.
+    await db
+      .update(documentVersions)
+      .set({ status: "ready", createdAt: sql`now() - make_interval(mins => 40)` })
+      .where(eq(documentVersions.id, versionId));
+    const sourceId = (await versionOf(versionId))?.sourceId ?? "";
+    expect(await hasPendingVersions(db, sourceId)).toBe(true);
+
+    const events: string[] = [];
+    await renotifyStaleVersions({
+      db,
+      notifier: { versionFetched: async (e) => void events.push(e.versionId) },
+    });
+    expect(events).toContain(versionId);
+
+    const calls: string[][] = [];
+    const resumed = await ingestVersion({ ...deps(), embedder: fakeEmbedder(calls) }, versionId, {
+      isLastAttempt: false,
+    });
+    expect(resumed).toEqual({ outcome: "resumed" });
+    expect(calls).toHaveLength(0);
+    expect((await versionOf(versionId))?.status).toBe("active");
+    expect(await hasPendingVersions(db, sourceId)).toBe(false);
+  });
+
+  test("il job di una versione superata da una più recente finisce come superseded", async () => {
+    const first = await fetchedPage(MENU);
+    const second = await newVersionOf(first, MENU.replace("12 €", "13 €"));
+    await ingestVersion(deps(), second, { isLastAttempt: false });
+    const late = await ingestVersion(deps(), first, { isLastAttempt: false });
+    expect(late.outcome).toBe("superseded");
+    expect((await versionOf(first))?.status).toBe("superseded");
+    expect((await versionOf(second))?.status).toBe("active");
   });
 
   test("una pagina senza testo fallisce subito, senza ritentare", async () => {

@@ -12,6 +12,7 @@ import {
   type DocumentsDeps,
   type DocumentVersionFetched,
   markFailed,
+  markGonePages,
   markMissingPages,
   markReady,
   pruneOldVersions,
@@ -207,6 +208,22 @@ describe("pagine sparite", () => {
     await registerVersion(d, page(sourceId, "carbonara"));
     expect(await markMissingPages(db, { sourceId, seenUrls: [] })).toBe(0);
   });
+
+  test("markGonePages nasconde solo le pagine indicate, e nessuna se l'elenco è vuoto", async () => {
+    const sourceId = await newSource();
+    const { deps: d } = deps();
+    await registerVersion(d, page(sourceId, "carbonara", "/menu"));
+    await registerVersion(d, page(sourceId, "orari", "/orari"));
+    expect(await markGonePages(db, { sourceId, goneUrls: [] })).toBe(0);
+    expect(await markGonePages(db, { sourceId, goneUrls: ["https://x.test/menu"] })).toBe(1);
+    const visible = await db
+      .select({ url: documents.url, deletedAt: documents.deletedAt })
+      .from(documents)
+      .where(eq(documents.sourceId, sourceId));
+    expect(visible.filter((p) => p.deletedAt === null).map((p) => p.url)).toEqual([
+      "https://x.test/orari",
+    ]);
+  });
 });
 
 describe("ciclo di vita delle versioni", () => {
@@ -231,6 +248,29 @@ describe("ciclo di vita delle versioni", () => {
     expect(doc?.activeVersionId).toBe(v2.versionId);
     // A duplicate job on an already active version redoes nothing.
     expect(await startProcessing(db, v2.versionId)).toBe(false);
+  });
+
+  test("una versione vecchia che finisce tardi non sostituisce quella nuova", async () => {
+    const sourceId = await newSource();
+    const { deps: d } = deps();
+    const v1 = await registerVersion(d, page(sourceId, "carbonara"));
+    const v2 = await registerVersion(d, page(sourceId, "amatriciana"));
+    if (v1.outcome !== "created" || v2.outcome !== "created")
+      throw new Error("attese due versioni");
+    for (const v of [v1, v2]) {
+      await startProcessing(db, v.versionId);
+      await markReady(db, v.versionId);
+    }
+
+    expect(await activateVersion(db, v2.versionId)).toBe("active");
+    expect(await activateVersion(db, v1.versionId)).toBe("superseded");
+
+    expect((await versionsOf(v1.documentId)).map((v) => v.status)).toEqual([
+      "superseded",
+      "active",
+    ]);
+    const [doc] = await db.select().from(documents).where(eq(documents.id, v1.documentId));
+    expect(doc?.activeVersionId).toBe(v2.versionId);
   });
 
   test("non si attiva una versione che non è ready", async () => {

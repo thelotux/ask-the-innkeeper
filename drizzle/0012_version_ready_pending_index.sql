@@ -1,0 +1,2 @@
+DROP INDEX "document_versions_pending_idx";--> statement-breakpoint
+CREATE INDEX "document_versions_pending_idx" ON "document_versions" USING btree ("status","created_at") WHERE "document_versions"."status" in ('fetched', 'processing', 'ready');

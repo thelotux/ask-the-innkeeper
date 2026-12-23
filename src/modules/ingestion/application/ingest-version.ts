@@ -2,6 +2,7 @@ import {
   activateVersion,
   cleanTextKeyOf,
   getVersionToProcess,
+  isReady,
   markFailed,
   markReady,
   startProcessing,
@@ -39,9 +40,26 @@ const PDF_MAX_TOKENS = 32_000;
 export type IngestVersionResult =
   | { outcome: "skipped"; reason: string }
   | { outcome: "failed"; reason: string }
+  | { outcome: "superseded"; reason: string }
+  | { outcome: "resumed" }
   | { outcome: "active"; chunks: number; tokens: number; characters: number };
 
+const SUPERSEDED = {
+  outcome: "superseded",
+  reason: "è già attiva una versione più recente della pagina",
+} as const;
+
 const shorten = (text: string) => (text.length > 2000 ? `${text.slice(0, 2000)}…` : text);
+
+/** The file name in a URL. An invalid escape ("menu-50%.pdf") is left as it is. */
+function fileNameOf(url: string): string {
+  const name = new URL(url).pathname.split("/").pop() || "documento.pdf";
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
 
 /**
  * A PDF as Markdown, read by the model. A model error is rethrown: the job retries, and after the
@@ -49,7 +67,7 @@ const shorten = (text: string) => (text.length > 2000 ? `${text.slice(0, 2000)}�
  * wrong prices with the dishes). Prices that don't match the PDF's text only raise a warning.
  */
 async function transcribePdf(deps: IngestionDeps, url: string, body: Uint8Array): Promise<string> {
-  const filename = decodeURIComponent(new URL(url).pathname.split("/").pop() || "documento.pdf");
+  const filename = fileNameOf(url);
   const { text, usage } = await deps.pdfReader.read({
     instructions: PDF_TRANSCRIPTION_PROMPT.instructions,
     pdf: body,
@@ -85,7 +103,9 @@ async function transcribePdf(deps: IngestionDeps, url: string, body: Uint8Array)
  * 4. replaces the version's chunks and vectors in one short transaction;
  * 5. the version becomes `ready` and then `active`: from here the RAG sees this one and not the
  *    previous one.
- * Idempotent per versionId: a version already past `processing` is not processed again.
+ * Idempotent per versionId: a version already past `processing` is not processed again. One left in
+ * `ready` (the job stopped between the last two steps) is only activated.
+ * If a newer version of the page is already active, this one ends as `superseded`.
  * A page with no text fails right away (retrying would change nothing). A temporary error (storage,
  * database) is rethrown, and after the last attempt the version becomes `failed`.
  */
@@ -95,7 +115,12 @@ export async function ingestVersion(
   options: { isLastAttempt: boolean },
 ): Promise<IngestVersionResult> {
   if (!(await startProcessing(deps.db, versionId))) {
-    return { outcome: "skipped", reason: "versione già elaborata o inesistente" };
+    if (!(await isReady(deps.db, versionId))) {
+      return { outcome: "skipped", reason: "versione già elaborata o inesistente" };
+    }
+    return (await activateVersion(deps.db, versionId)) === "active"
+      ? { outcome: "resumed" }
+      : SUPERSEDED;
   }
   try {
     const version = await getVersionToProcess(deps.db, versionId);
@@ -136,7 +161,7 @@ export async function ingestVersion(
     await replaceChunks(deps.db, { version, indexId, pieces, vectors });
 
     await markReady(deps.db, versionId);
-    await activateVersion(deps.db, versionId);
+    if ((await activateVersion(deps.db, versionId)) === "superseded") return SUPERSEDED;
     return {
       outcome: "active",
       chunks: pieces.length,

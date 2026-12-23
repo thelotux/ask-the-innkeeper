@@ -93,9 +93,9 @@ export const documentVersions = pgTable(
       .on(t.documentId)
       .where(sql`${t.status} = 'active'`),
     check("document_versions_number_positive", sql`${t.versionNumber} > 0`),
-    // Reconciliation looks for stalled versions: only the ones not processed yet.
+    // Reconciliation looks for stalled versions: only the ones not active yet.
     index("document_versions_pending_idx")
       .on(t.status, t.createdAt)
-      .where(sql`${t.status} in ('fetched', 'processing')`),
+      .where(sql`${t.status} in ('fetched', 'processing', 'ready')`),
   ],
 );

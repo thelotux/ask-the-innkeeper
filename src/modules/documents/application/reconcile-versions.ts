@@ -1,14 +1,14 @@
 import type { Db } from "@platform/db/client";
-import { and, eq, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { documentVersions } from "../infra/schema";
 import type { VersionNotifier } from "./ports";
 
 /** A version in `fetched` for more than 10 minutes is queued for ingestion again. */
 export const STALE_FETCHED_MS = 10 * 60 * 1000;
 /**
- * A version in `processing` created more than 30 minutes ago: ingestion takes seconds (minutes with
- * embeddings), so the job was lost or BullMQ gave up. It is queued again; `startProcessing` accepts
- * restarting from `processing`.
+ * A version in `processing` or `ready` created more than 30 minutes ago: ingestion takes seconds
+ * (minutes with embeddings), so the job was lost or BullMQ gave up. It is queued again: from
+ * `processing` it starts over, from `ready` only the activation is left.
  */
 export const STALE_PROCESSING_MS = 30 * 60 * 1000;
 
@@ -17,7 +17,7 @@ const BATCH = 500;
 
 /**
  * Notifies again the versions left in `fetched` (the notification after the commit may have been
- * lost: Redis down, a crash) or stuck in `processing` (job lost halfway). If the ingestion job is
+ * lost: Redis down, a crash) or stuck in `processing` or `ready` (job lost halfway). If the ingestion job is
  * still there, the jobId prevents a duplicate.
  * Returns the ids of the versions notified.
  */
@@ -43,7 +43,7 @@ export async function renotifyStaleVersions(
     .where(
       or(
         and(eq(documentVersions.status, "fetched"), olderThan(fetchedMs)),
-        and(eq(documentVersions.status, "processing"), olderThan(processingMs)),
+        and(inArray(documentVersions.status, ["processing", "ready"]), olderThan(processingMs)),
       ),
     )
     .orderBy(documentVersions.createdAt)

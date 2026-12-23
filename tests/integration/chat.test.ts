@@ -91,7 +91,10 @@ const everyDay = (day: DayHours): OpeningHours => ({
   dom: day,
 });
 
-function fakeLlm(parts: string[], options: { failAfter?: number; pauseAfter?: number } = {}) {
+function fakeLlm(
+  parts: string[],
+  options: { failAfter?: number; pauseAfter?: number; finishReason?: string | null } = {},
+) {
   const requests: LlmRequest[] = [];
   const llm: LlmProvider = {
     model: "llm-finto",
@@ -108,7 +111,7 @@ function fakeLlm(parts: string[], options: { failAfter?: number; pauseAfter?: nu
       }
       yield {
         type: "done",
-        finishReason: "stop",
+        finishReason: options.finishReason === undefined ? "stop" : options.finishReason,
         usage: { promptTokens: 100, completionTokens: 5 },
       };
     },
@@ -286,6 +289,22 @@ describe("chat", () => {
     const answer = (await messagesOf(conversationId))[1];
     expect(answer).toMatchObject({ status: "failed", content: "Inizio" });
     expect(answer?.error).toContain("provider giù");
+  });
+
+  test("se il modello finisce i token o il flusso si chiude prima, la risposta è interrotta", async () => {
+    await siteWithMenu();
+    const conversationId = await newConversation();
+    for (const finishReason of ["length", null]) {
+      const events = await ask(
+        depsWith(fakeLlm(["Antipasti: uno, du"], { finishReason }).llm),
+        conversationId,
+        "quali antipasti?",
+      );
+      expect(events.at(-1)).toMatchObject({ type: "done", status: "interrupted" });
+      const answer = (await messagesOf(conversationId)).at(-1);
+      expect(answer).toMatchObject({ status: "interrupted", content: "Antipasti: uno, du" });
+      expect(answer?.error).toContain("risposta troncata");
+    }
   });
 
   test("se il modello non trova l'informazione la risposta non ha fonti", async () => {

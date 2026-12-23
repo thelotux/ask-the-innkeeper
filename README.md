@@ -61,6 +61,8 @@ You need Bun (tested with 1.3.5), Docker running, and an [OpenRouter](https://op
    bun run infra:up
    ```
 
+   Redis only accepts connections from your computer. The Supabase CLI instead opens its ports, with default passwords, to your whole network: on a shared network, use a firewall.
+
 3. Run `cp .env.example .env`, then fill in these values in `.env`:
 
    | Variable              | Needed by             | Where to get it                                                                      |
