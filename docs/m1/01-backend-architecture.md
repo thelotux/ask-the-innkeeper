@@ -292,7 +292,7 @@ A full run needs about $2 of available credit on OpenRouter: with less, parallel
 
 1. **A module writes only to its own tables.** To change another module's state, it calls that module's public API (`index.ts`).
 2. **Justified exception:** `retrieval` reads chunks, pages and sites directly in SQL, because the hybrid search with its filters must be a single efficient query. In exchange we accept the coupling to the schema: whoever owns it must take this into account when changing it.
-3. **No circular dependencies between modules.** dependency-cruiser checks this (`bun run boundaries`, included in `bun run check`); there is no CI yet.
+3. **No circular dependencies between modules.** dependency-cruiser checks this (`bun run boundaries`, included in `bun run check`), and CI runs it too (`.github/workflows/ci.yml`).
 4. **`platform/` doesn't know the modules**: modules depend on `platform`, never the other way round.
 5. **The LLM only sees valid content:** active version, page not deleted, site active. The guarantee is structural (a filter in the query), not left to a later check.
 
@@ -379,7 +379,7 @@ Guarantee: **at-least-once**, with a recovery delay of a few minutes in the rare
 - **Idempotency-Key:** the table is there, no route uses it.
 - **Production database:** a dedicated role for the application and network restrictions (section 1); locally the `postgres` user is used.
 - **Changing the embedding model:** the tables allow it (`embedding_indexes`), the procedure doesn't exist. Still to decide: what to do with pages updated **during** the re-indexing, write to both indexes or queue them for the new one?
-- **M7, the rest:** CI, metrics and tracing, deployment.
+- **M7, the rest:** metrics and tracing, deployment.
 
 ## 9. Known defects (2026-12-23)
 

@@ -169,10 +169,12 @@ tests/         # unit and integration tests (bun test)
 
 dependency-cruiser enforces the module boundaries (`bun run boundaries`): a module can use another one only through its `index.ts`, and `platform/` knows nothing about the modules.
 
+[GitHub Actions](.github/workflows/ci.yml) runs the same checks on `main` and on pull requests, with a real Postgres, Storage, Redis and Chromium. The models are fake in the tests, so no OpenRouter key is needed.
+
 ## Limitations
 
 - **No login:** a temporary admin token protects the routes. Users and roles come with M6.
-- **Local only:** there is no CI, metrics or deployment yet.
+- **Local only:** there are no metrics or deployment yet.
 - **Answers are only as good as the sites:** if a site has no opening hours or an outdated menu, the answers suffer too.
 
 Sections 7–9 of the [architecture document](docs/m1/01-backend-architecture.md) list what is missing and the known defects.
@@ -187,7 +189,7 @@ Sections 7–9 of the [architecture document](docs/m1/01-backend-architecture.md
 | M4        | Retrieval             | Done                           |
 | M5        | Chat API              | Done                           |
 | M6        | Knowledge Management  | Postponed                      |
-| M7        | Production Readiness  | In progress: answer evaluation |
+| M7        | Production Readiness  | In progress: evaluation and CI |
 
 ## Design documents
 

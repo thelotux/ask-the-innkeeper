@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to the same branch cancels the run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUN_VERSION: 1.3.5
+
+jobs:
+  static:
+    name: Types, lint, module boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run boundaries
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps --only-shell chromium
+
+      # Only what the tests use: Postgres, the pooler and Storage (behind the Kong gateway).
+      # Auth (gotrue) stays on: without it the CLI doesn't report SECRET_KEY.
+      - name: Start Supabase
+        run: bunx supabase start --exclude postgrest,postgres-meta,studio,mailpit
+      - name: Start Redis
+        run: docker compose up -d --wait
+
+      # The models are fake in the tests: no OpenRouter key, no paid calls.
+      - name: Configure the environment
+        run: |
+          cp .env.example .env
+          bunx supabase status -o env | sed -n 's/^SECRET_KEY="\(.*\)"$/SUPABASE_SECRET_KEY=\1/p' >> "$GITHUB_ENV"
+          grep -q '^SUPABASE_SECRET_KEY=.' "$GITHUB_ENV"
+      - run: bun run db:migrate
+      - run: bun run test
