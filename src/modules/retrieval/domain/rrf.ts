@@ -1,8 +1,8 @@
 /**
- * Reciprocal Rank Fusion: unisce più classifiche usando solo le posizioni.
- * Un elemento in posizione r (da 1) di una lista prende 1 / (k + r); i punteggi si sommano.
- * Serve perché similarità coseno e rango della ricerca testuale non sono confrontabili tra loro.
- * k = 60 è il valore dell'articolo originale: smorza il peso delle primissime posizioni.
+ * Reciprocal Rank Fusion: merges several rankings using positions only.
+ * An item at position r (from 1) in a list gets 1 / (k + r); the scores are added up.
+ * Needed because cosine similarity and full-text rank can't be compared with each other.
+ * k = 60 is the value from the original paper: it softens the weight of the very first positions.
  */
 export const RRF_K = 60;
 

@@ -1,7 +1,7 @@
 /**
- * Test d'integrazione: verifica sul database locale (via pooler) i vincoli dello schema
- * decisi nel Task 2. Richiede lo stack locale avviato (`bun run infra:up`) e le migrazioni applicate.
- * Ogni test lavora in una transazione annullata alla fine: il database resta pulito.
+ * Integration test: checks the schema constraints decided in Task 2 on the local database (through
+ * the pooler). Requires the local stack (`bun run infra:up`) with the migrations applied.
+ * Each test runs in a transaction that is rolled back at the end: the database stays clean.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
@@ -17,7 +17,7 @@ afterAll(() => database.close());
 
 class Rollback extends Error {}
 
-/** Esegue `fn` in una transazione e la annulla sempre, restituendo l'errore di Postgres se c'è. */
+/** Runs `fn` in a transaction and always rolls it back, returning the Postgres error if any. */
 async function inRolledBackTx(fn: (tx: Tx) => Promise<void>): Promise<unknown> {
   try {
     await database.db.transaction(async (tx) => {
@@ -31,7 +31,7 @@ async function inRolledBackTx(fn: (tx: Tx) => Promise<void>): Promise<unknown> {
   return undefined;
 }
 
-/** Il codice Postgres (SQLSTATE) di un errore, anche se Drizzle lo avvolge in un altro errore. */
+/** An error's Postgres code (SQLSTATE), even if Drizzle wraps it in another error. */
 function pgCode(error: unknown): string | undefined {
   let current: unknown = error;
   while (current instanceof Error) {

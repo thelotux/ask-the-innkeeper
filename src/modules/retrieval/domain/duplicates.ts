@@ -1,4 +1,6 @@
-/** Quota di sequenze di tre parole in comune, sul testo più lungo, per dire che è lo stesso. */
+/**
+ * Share of three-word sequences in common, relative to the longer text, to call two texts the same.
+ */
 const SAME_TEXT = 0.85;
 
 interface Comparable {
@@ -20,10 +22,10 @@ function fingerprint(text: string) {
 }
 
 /**
- * Toglie i testi quasi uguali a uno già visto dello stesso sito: molti siti ripetono contatti e
- * recensioni su ogni pagina, e quelle copie occuperebbero i posti di informazioni diverse.
- * Resta il primo, cioè il più pertinente. Non sono copie due testi di sedi diverse o con numeri
- * diversi: lo stesso menu può avere altri prezzi.
+ * Removes texts nearly identical to one already seen from the same site: many sites repeat contacts
+ * and reviews on every page, and those copies would take the place of other information.
+ * The first one stays, which is the most relevant. Two texts from different locations or with
+ * different numbers are not copies: the same menu can have other prices.
  */
 export function withoutDuplicates<T extends Comparable>(items: readonly T[]): T[] {
   const kept: { item: T; print: ReturnType<typeof fingerprint> }[] = [];
@@ -42,8 +44,8 @@ export function withoutDuplicates<T extends Comparable>(items: readonly T[]): T[
 }
 
 /**
- * In comune sul più lungo, non sul più corto: un testo breve contenuto in uno lungo non è una
- * copia, e tenere solo il breve perderebbe il resto.
+ * Relative to the longer text, not the shorter: a short text contained in a long one is not a copy,
+ * and keeping only the short one would lose the rest.
  */
 function similarity(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   let common = 0;

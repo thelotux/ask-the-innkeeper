@@ -17,10 +17,10 @@ const database = createDatabase({
   maxConnections: env.DATABASE_POOL_MAX,
 });
 const redis = createRedis(env.REDIS_URL, logger);
-// Le code servono all'API per accodare i crawl e per la dashboard.
+// The API needs the queues to enqueue crawls and for the dashboard.
 const queues = createQueues(redis);
 
-// La chat c'è solo con la chiave di OpenRouter: senza, l'API parte lo stesso, senza chat.
+// The chat needs the OpenRouter key: without it the API still starts, with no chat.
 const chat = (() => {
   if (!process.env.OPENROUTER_API_KEY) {
     logger.warn("OPENROUTER_API_KEY assente: rotte della chat non montate");
@@ -66,8 +66,8 @@ const app = buildApi({
     : {}),
 });
 
-// Ordine di registrazione = ordine di apertura; la chiusura avviene al contrario:
-// prima si smette di accettare richieste, poi si chiudono Redis e database.
+// Registration order = opening order; shutdown runs in reverse: stop accepting requests first, then
+// close Redis and the database.
 registerShutdown(logger, [
   () => database.close(),
   async () => {

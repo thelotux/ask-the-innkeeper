@@ -26,9 +26,9 @@ import { createLocationsWorker } from "./locations-worker";
 import { createMaintenanceWorker } from "./maintenance-worker";
 
 /**
- * Processo worker: esegue i job dei moduli.
- * Oggi: crawl dei siti, ingestion delle pagine (pulizia, chunk, embedding, attivazione),
- * estrazione delle sedi dei ristoranti, riscansione periodica e riconciliazione.
+ * Worker process: runs the modules' jobs.
+ * Site crawls, page ingestion (cleaning, chunks, embeddings, activation), restaurant location
+ * extraction, periodic recrawls and reconciliation.
  */
 const env = loadEnv();
 const aiEnv = loadAiEnv();
@@ -38,13 +38,13 @@ const embedder = createOpenRouterEmbeddings({
   model: aiEnv.EMBEDDING_MODEL,
   dimension: aiEnv.EMBEDDING_DIMENSION,
 });
-// Ogni PDF trovato dal crawler si trascrive con il modello (vedi ingestion/pdf-transcription).
+// Every PDF the crawler finds is transcribed by the model (see ingestion/pdf-transcription).
 const pdfReader = createOpenRouterPdfReader({
   apiKey: aiEnv.OPENROUTER_API_KEY,
   baseUrl: aiEnv.OPENROUTER_BASE_URL,
   model: aiEnv.PDF_MODEL,
 });
-// Le sedi di ogni ristorante le ricava un modello dal testo del sito (vedi extractLocations).
+// A model extracts each restaurant's locations from the site's text (see extractLocations).
 const locationLlm = createOpenRouterLlm({
   apiKey: aiEnv.OPENROUTER_API_KEY,
   baseUrl: aiEnv.OPENROUTER_BASE_URL,
@@ -56,13 +56,13 @@ const database = createDatabase({
   url: env.DATABASE_URL,
   maxConnections: env.DATABASE_POOL_MAX,
 });
-// Due connessioni Redis: una per i comandi brevi (accodamento, ping), una per i Worker BullMQ,
-// che usano comandi bloccanti e non devono avere il timeout del socket.
+// Two Redis connections: one for short commands (enqueueing, ping), one for the BullMQ Workers,
+// which use blocking commands and must not have the socket timeout.
 const redis = createRedis(env.REDIS_URL, logger);
 const blockingRedis = createRedis(env.REDIS_URL, logger, "blocking");
 
-// Il worker non serve a nulla senza database, Redis e storage: se non sono raggiungibili
-// entro 10 s si ferma con codice 1, e l'orchestratore dei container lo riavvia.
+// The worker is useless without the database, Redis and storage: if they are unreachable for 10 s
+// it exits with code 1, and the container orchestrator restarts it.
 let storage: FileStorage;
 try {
   await withTimeout(() => database.ping(), 10_000, "database");
@@ -118,8 +118,8 @@ const maintenanceWorker = createMaintenanceWorker({
   versionNotifier,
 });
 
-// Le chiusure avvengono in ordine inverso: prima il Worker (aspetta i crawl in corso),
-// poi le code, Redis e infine il database.
+// Shutdown runs in reverse order: the Workers first (waiting for running crawls), then the queues,
+// Redis and finally the database.
 registerShutdown(logger, [
   () => database.close(),
   async () => {

@@ -4,9 +4,9 @@ import { Queue } from "bullmq";
 import type IORedis from "ioredis";
 
 /**
- * Le code BullMQ e i loro job. Stanno in `apps` perché sono il punto in cui i moduli vengono
- * collegati: `sources` e `documents` conoscono solo le loro interfacce (CrawlQueue,
- * VersionNotifier), non BullMQ né i nomi delle code.
+ * The BullMQ queues and their jobs. They live in `apps` because this is where the modules are wired
+ * together: `sources` and `documents` only know their own interfaces (CrawlQueue, VersionNotifier),
+ * not BullMQ or the queue names.
  */
 export const QUEUE_NAMES = {
   crawl: "crawl",
@@ -19,11 +19,11 @@ export interface CrawlJob {
   crawlRunId: string;
 }
 export type IngestionJob = DocumentVersionFetched;
-/** Rifare le sedi di un sito: accodato quando l'ingestion del sito è finita. */
+/** Extracts a site's locations again: queued when the site's ingestion is finished. */
 export interface LocationsJob {
   sourceId: string;
 }
-/** Job periodici del worker: il nome dice quale (vedi MAINTENANCE_SCHEDULES). */
+/** Periodic worker jobs: the name says which one (see MAINTENANCE_SCHEDULES). */
 export type MaintenanceJobName = "recrawl" | "reconcile";
 
 export interface Queues {
@@ -34,22 +34,22 @@ export interface Queues {
   close(): Promise<void>;
 }
 
-/** Quanto tenere i job conclusi in Redis, per consultarli (dashboard, debug). */
+/** How long finished jobs stay in Redis for inspection (dashboard, debugging). */
 const retention = {
   removeOnComplete: { age: 7 * 24 * 3600, count: 1000 },
   removeOnFail: { age: 30 * 24 * 3600 },
 };
 
 /**
- * `prefix` separa le code in Redis (default `bull`, quello di BullMQ): i test ne usano uno
- * loro per non toccare le code di sviluppo. Worker e code devono usare lo stesso prefisso.
+ * `prefix` separates the queues in Redis (default `bull`, BullMQ's own): tests use their own so
+ * they don't touch the development queues. Workers and queues must share the same prefix.
  */
 export function createQueues(connection: IORedis, options: { prefix?: string } = {}): Queues {
   const prefix = options.prefix ?? "bull";
   const crawl = new Queue<CrawlJob>(QUEUE_NAMES.crawl, {
     connection,
     prefix,
-    // Un crawl fallito per un problema temporaneo (database, storage) si ritenta più tardi.
+    // A crawl that failed for a temporary problem (database, storage) is retried later.
     defaultJobOptions: {
       attempts: 3,
       backoff: { type: "exponential", delay: 60_000 },
@@ -68,7 +68,7 @@ export function createQueues(connection: IORedis, options: { prefix?: string } =
   const maintenance = new Queue(QUEUE_NAMES.maintenance, {
     connection,
     prefix,
-    // Un giro fallito non si ritenta: ci pensa il giro successivo.
+    // A failed round is not retried: the next round takes care of it.
     defaultJobOptions: {
       attempts: 1,
       removeOnComplete: { count: 100 },
@@ -95,15 +95,15 @@ export function createQueues(connection: IORedis, options: { prefix?: string } =
   };
 }
 
-/** Ogni quanto girano i job periodici. */
+/** How often the periodic jobs run. */
 export const MAINTENANCE_SCHEDULES: Record<MaintenanceJobName, number> = {
   recrawl: 60 * 60 * 1000,
   reconcile: 5 * 60 * 1000,
 };
 
 /**
- * Registra i job periodici. Lo scheduler vive in Redis: con più worker ogni giro parte una
- * volta sola, e richiamarlo all'avvio aggiorna la frequenza senza creare doppioni.
+ * Registers the periodic jobs. The scheduler lives in Redis: with several workers each round still
+ * runs once, and calling this at startup updates the frequency without creating duplicates.
  */
 export async function upsertMaintenanceSchedules(queues: Queues): Promise<void> {
   for (const [name, every] of Object.entries(MAINTENANCE_SCHEDULES)) {
@@ -112,10 +112,10 @@ export async function upsertMaintenanceSchedules(queues: Queues): Promise<void> 
 }
 
 /**
- * Accoda un job con un id deterministico. Se un job con lo stesso id è ancora in coda o in
- * corso non fa nulla (è lo stesso lavoro). Se è già concluso (BullMQ tiene i job finiti per
- * qualche giorno, e un id già presente verrebbe ignorato) lo rimuove e accoda di nuovo:
- * succede quando la riconciliazione trova nel database un lavoro che il job non ha chiuso.
+ * Queues a job with a deterministic id. If a job with the same id is still waiting or running, it
+ * does nothing (it is the same work). If it has already finished (BullMQ keeps finished jobs for a
+ * few days and would ignore an existing id), it removes the job and queues it again. This happens
+ * when reconciliation finds work in the database that the job never completed.
  */
 async function addOrReplaceFinished(queue: Queue, jobId: string, add: () => Promise<unknown>) {
   const existing = await queue.getJob(jobId);
@@ -127,7 +127,7 @@ async function addOrReplaceFinished(queue: Queue, jobId: string, add: () => Prom
   await add();
 }
 
-/** `jobId = crawlRunId`: lo stesso crawl accodato due volte resta un solo job. */
+/** `jobId = crawlRunId`: the same crawl queued twice is still a single job. */
 export function crawlQueueOf(queues: Queues): CrawlQueue {
   return {
     async enqueueCrawl({ crawlRunId }) {
@@ -138,7 +138,7 @@ export function crawlQueueOf(queues: Queues): CrawlQueue {
   };
 }
 
-/** `jobId = versionId`: la stessa versione notificata due volte resta un solo job. */
+/** `jobId = versionId`: the same version notified twice is still a single job. */
 export function ingestionNotifierOf(queues: Queues): VersionNotifier {
   return {
     async versionFetched(event) {
@@ -154,9 +154,9 @@ export interface LocationsQueue {
 }
 
 /**
- * `jobId = sourceId`: se l'estrazione del sito è già in coda, non se ne accoda un'altra.
- * Un'estrazione già in corso non si ripete: le pagine finite nel frattempo hanno già la sede
- * assegnata con le sedi note, e il crawl successivo rifà tutto.
+ * `jobId = sourceId`: if the site's extraction is already queued, no second one is added.
+ * An extraction already running is not repeated: pages finished in the meantime were already
+ * assigned using the known locations, and the next crawl redoes everything.
  */
 export function locationsQueueOf(queues: Queues): LocationsQueue {
   return {

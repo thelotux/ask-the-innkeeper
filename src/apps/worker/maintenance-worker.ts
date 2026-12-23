@@ -15,7 +15,7 @@ export interface MaintenanceWorkerDeps {
   versionNotifier: VersionNotifier;
 }
 
-/** Esegue un giro di un job periodico. Separato dal Worker per poterlo provare nei test. */
+/** Runs one round of a periodic job. Kept apart from the Worker so tests can call it. */
 export async function runMaintenance(
   name: MaintenanceJobName,
   deps: Omit<MaintenanceWorkerDeps, "connection">,
@@ -37,7 +37,7 @@ export async function runMaintenance(
         notifier: deps.versionNotifier,
         onWarning,
       });
-      // Risposte della chat rimaste `streaming` per un crash dell'API: diventano `failed`.
+      // Chat answers left in `streaming` by an API crash become `failed`.
       const messagesFailed = await failStaleStreamingMessages(deps.db);
       return {
         crawlsFailed: crawls.failed.length,
@@ -49,13 +49,13 @@ export async function runMaintenance(
   }
 }
 
-/** Il Worker della coda `maintenance`: un job alla volta, il nome del job dice cosa fare. */
+/** The Worker for the `maintenance` queue: one job at a time, the job name says what to do. */
 export function createMaintenanceWorker(deps: MaintenanceWorkerDeps): Worker {
   const worker = new Worker(
     QUEUE_NAMES.maintenance,
     async (job) => {
       const result = await runMaintenance(job.name as MaintenanceJobName, deps);
-      // Si logga solo quando è successo qualcosa: un giro a vuoto ogni 5 minuti è rumore.
+      // Log only when something happened: an empty round every 5 minutes is noise.
       if (Object.values(result).some((count) => count > 0)) {
         deps.logger.info({ job: job.name, ...result }, "manutenzione eseguita");
       }

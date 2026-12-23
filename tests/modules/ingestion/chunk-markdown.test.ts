@@ -8,7 +8,7 @@ describe("chunk per sezione", () => {
     const md = `## Il menù\n\n### Antipasti\n\n#### Pizza fritta\n\n${words(10)} **4,50 €**\n\n### Primi\n\n#### Carbonara\n\n${words(10)} **12,00 €**`;
     const chunks = chunkMarkdown(md, { maxTokens: 400, minTokens: 5 });
     expect(chunks.map((c) => c.heading)).toEqual(["Il menù › Antipasti", "Il menù › Primi"]);
-    // Il piatto resta attaccato al suo prezzo.
+    // The dish stays attached to its price.
     expect(chunks[0]?.content).toContain("#### Pizza fritta");
     expect(chunks[0]?.content).toContain("4,50 €");
   });
@@ -43,7 +43,7 @@ describe("chunk per sezione", () => {
     const chunks = chunkMarkdown(md, { maxTokens: 400, minTokens: 10 });
     expect(chunks).toHaveLength(1);
     expect(chunks[0]?.heading).toBe("Chieti › Storia");
-    // Il titolo della sezione unita resta nel testo, così si può ancora cercare.
+    // The merged section's heading stays in the text, so it can still be searched.
     expect(chunks[0]?.content.startsWith("**Chieti**\n\nDal 1950\n\n**Storia**\n\n")).toBe(true);
   });
 
@@ -77,9 +77,9 @@ describe("intestazione di contesto", () => {
     const name = "Trattoria Del Pozzo";
     expect(shortPageTitle("Il menù | Trattoria Del Pozzo", name)).toBe("Il menù");
     expect(shortPageTitle("La nostra storia - Trattoria Del Pozzo", name)).toBe("La nostra storia");
-    // Homepage: prima del separatore c'è il nome del ristorante, dopo uno slogan.
+    // Home page: the restaurant's name comes before the separator, a slogan after it.
     expect(shortPageTitle("Trattoria Del Pozzo | Trattoria e Griglieria dal 1950", name)).toBeNull();
-    // Un trattino dentro una parola non è un separatore.
+    // A hyphen inside a word is not a separator.
     expect(shortPageTitle("Menu à-la-carte", name)).toBe("Menu à-la-carte");
     expect(shortPageTitle(null, name)).toBeNull();
   });

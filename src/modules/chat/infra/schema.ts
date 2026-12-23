@@ -23,8 +23,8 @@ export const messageStatus = pgEnum("message_status", [
 ]);
 
 /**
- * Una conversazione con la guida.
- * `userId` è vuoto fino a M6: oggi la chat si usa solo con il token admin temporaneo.
+ * A conversation with the guide.
+ * `userId` is empty until M6: for now the chat only works with the temporary admin token.
  */
 export const conversations = pgTable(
   "conversations",
@@ -39,23 +39,26 @@ export const conversations = pgTable(
   (t) => [index("conversations_user_id_idx").on(t.userId)],
 );
 
-/** Richiesta di ricerca prodotta dalla riscrittura (o la domanda così com'è). */
+/** Search request produced by the rewriting step (or the question as it is). */
 export interface SearchRequest {
   query: string;
   keywords: string[];
   properNouns: string[];
   /**
-   * Le sedi nominate nella domanda ("RIVA9 · RIVA9 Pescara"): la ricerca si limita a loro.
-   * Assente se la domanda non nomina città o sedi note.
+   * The locations named in the question ("RIVA9 · RIVA9 Pescara"): the search is limited to them.
+   * Absent if the question names no known city or location.
    */
   locations?: string[];
-  /** Limite di estratti per ristorante; assente se la domanda ne riguarda uno solo. */
+  /** Limit on excerpts per restaurant; absent if the question is about a single one. */
   maxPerRestaurant?: number;
-  /** Da dove viene: il modello di riscrittura, la domanda originale, il ripiego dopo un errore. */
+  /**
+   * Where it comes from: the rewriting model, the original question, or the fallback after an
+   * error.
+   */
   source: "rewrite" | "original" | "fallback";
 }
 
-/** Millisecondi di ogni passo fino al primo token, e il totale. */
+/** Milliseconds for each step up to the first token, and the total. */
 export interface MessageTimings {
   rewriteMs?: number;
   embedMs?: number;
@@ -78,9 +81,9 @@ export interface MessageUsage {
 }
 
 /**
- * Un messaggio. Quello dell'assistente nasce `streaming` e si scrive una volta sola alla fine
- * (`completed`, `interrupted` se il client si disconnette, `failed` se qualcosa si rompe):
- * i token non si salvano uno per uno.
+ * A message. The assistant's starts as `streaming` and is written only once, at the end
+ * (`completed`, `interrupted` if the client disconnects, `failed` if something breaks): tokens are
+ * not saved one by one.
  */
 export const messages = pgTable(
   "messages",
@@ -89,7 +92,7 @@ export const messages = pgTable(
     conversationId: uuid()
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
-    /** Ordine nella conversazione, da 1. */
+    /** Order within the conversation, from 1. */
     seq: integer().notNull(),
     role: messageRole().notNull(),
     content: text().notNull().default(""),
@@ -111,10 +114,10 @@ export const messages = pgTable(
 );
 
 /**
- * Una pagina di origine della risposta: quelle degli estratti dati al modello, con la posizione
- * nel ranking (`marker`). Nel testo non ci sono numeri di citazione.
- * `url` e `heading` si copiano al momento della risposta: se il chunk sparisce (nuova versione
- * della pagina) `chunkId` diventa null ma la fonte resta leggibile.
+ * A page the answer comes from: those of the excerpts given to the model, with their position in
+ * the ranking (`marker`). The text itself has no citation numbers.
+ * `url` and `heading` are copied when the answer is written: if the chunk goes away (a new version
+ * of the page) `chunkId` becomes null but the source stays readable.
  */
 export const messageCitations = pgTable(
   "message_citations",

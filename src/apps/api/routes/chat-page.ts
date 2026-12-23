@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import type { FastifyPluginAsync } from "fastify";
 
 /**
- * Pagina di prova della chat (fino a M6): un file HTML senza build, servito dall'API così
- * pagina e rotte stanno sulla stessa origine (niente CORS). La pagina è pubblica; le rotte
- * che chiama vogliono il token admin, che si inserisce nella pagina.
+ * Chat test page (until M6): a single HTML file with no build step, served by the API so that page
+ * and routes share an origin (no CORS). The page is public; the routes it calls require the admin
+ * token, which is entered in the page.
  */
 export const chatPageRoute: FastifyPluginAsync = async (app) => {
   const html = readFileSync(new URL("../web/chat.html", import.meta.url), "utf8");

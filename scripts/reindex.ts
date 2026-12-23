@@ -1,9 +1,9 @@
 /**
- * Rielabora le pagine attive dai file già salvati, senza riscaricare i siti: da lanciare quando
- * cambiano le regole di pulizia o di divisione in chunk. Con --dry-run mostra solo che cosa
- * cambierebbe. Dopo conviene rifare le sedi: `bun run extract-locations --all`.
+ * Reprocesses the active pages from the saved files, without downloading the sites again. Run it
+ * when the cleaning or chunking rules change. With --dry-run it only shows what would change.
+ * Afterwards it is worth extracting the locations again: `bun run extract-locations --all`.
  *
- * Uso: bun run reindex <url del sito> | --all [--dry-run] [--lines]
+ * Usage: bun run reindex <site url> | --all [--dry-run] [--lines]
  */
 import { listActiveVersions } from "@modules/documents";
 import { reindexVersion } from "@modules/ingestion";

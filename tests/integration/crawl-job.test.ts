@@ -1,7 +1,7 @@
 /**
- * Test d'integrazione del collegamento sources → documents: richiesta di crawl ed esecuzione,
- * con Chromium vero, un sito servito in locale, Postgres e Supabase Storage locali.
- * La coda è finta (registra i job): BullMQ è collegato solo in apps/worker.
+ * Integration test of the sources → documents link: crawl request and execution, with a real
+ * Chromium, a locally served site, and local Postgres and Supabase Storage.
+ * The queue is fake (it records the jobs): BullMQ is only wired in apps/worker.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createServer, type Server } from "node:http";
@@ -34,7 +34,7 @@ let server: Server;
 let base = "";
 const createdSources: string[] = [];
 
-/** Il sito di prova si può modificare tra un crawl e l'altro. */
+/** The test site can be changed between one crawl and the next. */
 const site = {
   menu: "Carbonara 12 €",
   hasEvents: true,
@@ -87,7 +87,7 @@ afterAll(async () => {
 });
 
 async function newSource(): Promise<string> {
-  // Ogni test ha un sito suo: il server è lo stesso, ma si distingue con un parametro.
+  // Each test has its own site: the server is the same, but a parameter tells them apart.
   const [source] = await db
     .insert(sources)
     .values({ restaurantName: "Trattoria", rootUrl: `${base}/?t=${crypto.randomUUID()}` })
@@ -117,7 +117,7 @@ function crawlDeps(events: DocumentVersionFetched[] = []): RunCrawlDeps {
   };
 }
 
-/** Chiede un crawl e lo esegue subito, come farebbe il worker. */
+/** Requests a crawl and runs it right away, as the worker would. */
 async function crawlNow(sourceId: string, deps = crawlDeps()) {
   const jobs: string[] = [];
   const { crawlRunId } = await requestCrawl(
@@ -165,7 +165,7 @@ describe("job di crawl", () => {
     const { run } = await crawlNow(sourceId, crawlDeps(events));
 
     expect(run?.pagesFound).toBe(2);
-    // Il menu e la homepage, che ha perso il link "Eventi"; /eventi è sparita.
+    // The menu and the home page, which lost its "Eventi" link; /eventi is gone.
     expect(run?.pagesChanged).toBe(2);
     expect(run?.pagesRemoved).toBe(1);
     expect(events).toHaveLength(2);

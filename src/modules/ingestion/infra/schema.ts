@@ -18,9 +18,9 @@ import { documents, documentVersions } from "../../documents/infra/schema";
 import { sourceLocations, sources } from "../../sources/infra/schema";
 
 /**
- * Dimensione dei vettori di `chunk_embeddings`. pgvector ha colonne a dimensione fissa:
- * un modello con un'altra dimensione avrà una tabella sua (punto aperto di M3, cambio modello).
- * 1536 = openai/text-embedding-3-small. L'indice HNSW su `vector` arriva a 2000 dimensioni.
+ * Size of the vectors in `chunk_embeddings`. pgvector columns have a fixed size: a model with a
+ * different size will get its own table (open point from M3, changing model).
+ * 1536 = openai/text-embedding-3-small. The HNSW index on `vector` supports up to 2000 dimensions.
  */
 export const EMBEDDING_DIMENSION = 1536;
 
@@ -36,7 +36,7 @@ export const embeddingIndexStatus = pgEnum("embedding_index_status", [
   "retired",
 ]);
 
-/** Un modello di embedding con cui è costruito un indice. Al massimo uno `active`. */
+/** An embedding model an index is built with. At most one is `active`. */
 export const embeddingIndexes = pgTable(
   "embedding_indexes",
   {
@@ -55,9 +55,9 @@ export const embeddingIndexes = pgTable(
 );
 
 /**
- * Un pezzo di una versione di pagina, l'unità che la ricerca restituisce.
- * `context_header` (ristorante · pagina · sezione) si antepone al contenuto per l'embedding e
- * per la ricerca testuale: da solo "Pizza fritta 4,50 €" non dice di quale ristorante parla.
+ * A piece of a page version, the unit search returns.
+ * `context_header` (restaurant · page · section) is prepended to the content for embedding and
+ * full-text search: on its own, "Pizza fritta 4,50 €" doesn't say which restaurant it is about.
  */
 export const chunks = pgTable(
   "chunks",
@@ -73,18 +73,18 @@ export const chunks = pgTable(
       .notNull()
       .references(() => documentVersions.id, { onDelete: "cascade" }),
     /**
-     * La sede di cui parla il chunk; null = vale per tutto il ristorante (storia, home
-     * generica, siti con una sola sede). Assegnata confrontando URL, titolo e sezione con
-     * le sedi del sito.
+     * The location the chunk is about; null = applies to the whole restaurant (history, generic
+     * home page, sites with a single location). Assigned by comparing URL, title and section with
+     * the site's locations.
      */
     locationId: uuid().references(() => sourceLocations.id, { onDelete: "set null" }),
     ordinal: integer().notNull(),
-    /** Percorso dei titoli della sezione, es. "Il menù › Antipasti". */
+    /** The section's heading path, e.g. "Il menù › Antipasti". */
     heading: text(),
     content: text().notNull(),
     contextHeader: text().notNull(),
     tokenCount: integer().notNull(),
-    /** Ricerca testuale in italiano su intestazione e contenuto. */
+    /** Italian full-text search over header and content. */
     searchText: tsvector()
       .notNull()
       .generatedAlwaysAs(
@@ -100,7 +100,7 @@ export const chunks = pgTable(
   ],
 );
 
-/** Il vettore di un chunk in un indice: lo stesso chunk ha un vettore per ogni indice. */
+/** A chunk's vector in an index: the same chunk has one vector per index. */
 export const chunkEmbeddings = pgTable(
   "chunk_embeddings",
   {

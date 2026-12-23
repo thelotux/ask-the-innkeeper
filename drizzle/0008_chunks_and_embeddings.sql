@@ -41,6 +41,6 @@ CREATE INDEX "chunk_embeddings_hnsw_idx" ON "chunk_embeddings" USING hnsw ("embe
 CREATE INDEX "chunks_version_id_idx" ON "chunks" USING btree ("version_id");--> statement-breakpoint
 CREATE INDEX "chunks_search_text_idx" ON "chunks" USING gin ("search_text");--> statement-breakpoint
 CREATE UNIQUE INDEX "embedding_indexes_one_active" ON "embedding_indexes" USING btree ("status") WHERE "embedding_indexes"."status" = 'active';--> statement-breakpoint
--- In M2 `ready` voleva dire solo "testo pulito": quelle versioni non hanno chunk né vettori.
--- Tornano `fetched` e la riconciliazione le rimette in coda per l'ingestion completa.
+-- In M2 `ready` only meant "clean text": those versions have no chunks or vectors.
+-- They go back to `fetched` and reconciliation queues them for a full ingestion.
 UPDATE "document_versions" SET "status" = 'fetched' WHERE "status" = 'ready';

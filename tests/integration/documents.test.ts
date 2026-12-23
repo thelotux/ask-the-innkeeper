@@ -1,7 +1,9 @@
 /**
- * Test d'integrazione del modulo documents su Postgres (via pooler) e Supabase Storage locali.
- * Richiede lo stack locale (`bun run infra:up`) e le variabili di .env.
- * Ogni test crea un sito suo e lo cancella alla fine (a cascata pagine e versioni, più i file).
+ * Integration test of the documents module on local Postgres (through the pooler) and Supabase
+ * Storage.
+ * Requires the local stack (`bun run infra:up`) and the variables in .env.
+ * Each test creates its own site and deletes it at the end (cascading to pages and versions, plus
+ * the files).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
@@ -49,7 +51,7 @@ afterEach(async () => {
 
 afterAll(() => database.close());
 
-/** Dipendenze con un notificatore che registra gli eventi ricevuti. */
+/** Dependencies with a notifier that records the events it receives. */
 function deps(overrides: Partial<DocumentsDeps> = {}) {
   const events: DocumentVersionFetched[] = [];
   const warnings: string[] = [];
@@ -218,7 +220,7 @@ describe("ciclo di vita delle versioni", () => {
 
     for (const v of [v1, v2]) {
       expect(await startProcessing(db, v.versionId)).toBe(true);
-      expect(await startProcessing(db, v.versionId)).toBe(true); // job ripreso: va bene
+      expect(await startProcessing(db, v.versionId)).toBe(true); // resumed job: that's fine
       await markReady(db, v.versionId);
       await activateVersion(db, v.versionId);
     }
@@ -227,7 +229,7 @@ describe("ciclo di vita delle versioni", () => {
     expect(statuses).toEqual(["superseded", "active"]);
     const [doc] = await db.select().from(documents).where(eq(documents.id, v1.documentId));
     expect(doc?.activeVersionId).toBe(v2.versionId);
-    // Un job doppione su una versione già attiva non rifà nulla.
+    // A duplicate job on an already active version redoes nothing.
     expect(await startProcessing(db, v2.versionId)).toBe(false);
   });
 
@@ -252,7 +254,7 @@ describe("pulizia delle versioni vecchie", () => {
     }
     const ids = created.map((v) => v.versionId);
     const documentId = created[0]?.documentId ?? "";
-    // v1 è quella attiva (il RAG la sta usando), v2-v6 sono concluse.
+    // v1 is the active one (the RAG is using it), v2-v6 are finished.
     await db
       .update(documentVersions)
       .set({ status: "superseded" })
@@ -266,7 +268,7 @@ describe("pulizia delle versioni vecchie", () => {
 
     const deleted = await pruneOldVersions(d, 3);
 
-    // Restano le 3 più recenti (v4, v5, v6) più v1, attiva anche se vecchia.
+    // The 3 most recent stay (v4, v5, v6), plus v1, which is active even though it is old.
     expect(deleted).toBe(2);
     expect((await versionsOf(documentId)).map((v) => v.versionNumber)).toEqual([1, 4, 5, 6]);
     await expect(storage.get(v2Key)).rejects.toThrow();

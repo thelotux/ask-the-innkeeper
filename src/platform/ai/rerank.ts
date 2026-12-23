@@ -1,11 +1,11 @@
 import { z } from "zod";
 
-/** Rimette in ordine dei testi per pertinenza rispetto a una domanda. */
+/** Reorders texts by relevance to a question. */
 export interface RerankProvider {
   readonly model: string;
   /**
-   * Restituisce le posizioni (in `documents`) dei `topN` più pertinenti, dal più pertinente,
-   * con un punteggio tra 0 e 1.
+   * Returns the positions (in `documents`) of the `topN` most relevant ones, most relevant first,
+   * with a score between 0 and 1.
    */
   rerank(
     query: string,
@@ -22,12 +22,12 @@ export interface OpenRouterRerankOptions {
   apiKey: string;
   baseUrl: string;
   model: string;
-  /** Il rerank sta nel percorso della chat (3 s al primo token): meglio rinunciarci che aspettare. */
+  /** Reranking is on the chat's path to the first token: better to skip it than to wait. */
   timeoutMs?: number;
   fetch?: typeof fetch;
 }
 
-/** Rerank via OpenRouter (`POST /rerank`), con le stesse regole sui fornitori degli embedding. */
+/** Reranking through OpenRouter (`POST /rerank`), with the same provider rules as embeddings. */
 export function createOpenRouterRerank(options: OpenRouterRerankOptions): RerankProvider {
   const doFetch = options.fetch ?? fetch;
   return {

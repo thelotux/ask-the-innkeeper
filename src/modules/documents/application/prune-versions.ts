@@ -3,15 +3,16 @@ import { sql } from "drizzle-orm";
 import type { DocumentsDeps } from "./register-version";
 import { cleanTextKeyOf } from "./version-files";
 
-/** Quante versioni tenere per pagina: abbastanza per tornare indietro o capire cosa è cambiato. */
+/** How many versions to keep per page: enough to go back or see what changed. */
 export const VERSIONS_TO_KEEP = 10;
 
 /**
- * Cancella le versioni oltre le ultime `keep` di ogni pagina, con i loro file (originale e
- * testo pulito).
- * Tocca solo versioni concluse (`superseded`, `failed`): mai quella attiva né una in elaborazione.
- * Prima le righe, poi i file: se la cancellazione dei file fallisce restano solo file orfani,
- * mai righe che puntano a file inesistenti. Restituisce il numero di versioni cancellate.
+ * Deletes the versions beyond each page's latest `keep`, with their files (original and clean
+ * text).
+ * Only touches finished versions (`superseded`, `failed`): never the active one or one being
+ * processed.
+ * Rows first, then files: if deleting the files fails, only orphan files are left, never rows
+ * pointing to missing files. Returns the number of versions deleted.
  */
 export async function pruneOldVersions(
   deps: Pick<DocumentsDeps, "db" | "storage" | "onWarning">,

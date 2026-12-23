@@ -3,18 +3,18 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { documents, documentVersions } from "../infra/schema";
 
 /**
- * Ciclo di vita di una versione:
+ * Life cycle of a version:
  *   fetched → processing → ready → active → superseded
  *   fetched | processing → failed
- * Solo `documents` scrive queste tabelle: l'ingestion chiama queste funzioni.
+ * Only `documents` writes these tables: ingestion calls these functions.
  */
 
 export class VersionStateError extends Error {}
 
 /**
- * L'ingestion inizia a elaborare la versione. Accetta anche `processing`, perché un job
- * ripreso dopo un crash riparte dallo stesso stato. Restituisce `false` se la versione è già
- * oltre (ready, active, …): il job è un doppione e non deve fare nulla.
+ * Ingestion starts processing the version. It also accepts `processing`, because a job resumed
+ * after a crash restarts from the same state. Returns `false` if the version is already past that
+ * (ready, active, …): the job is a duplicate and must do nothing.
  */
 export async function startProcessing(db: Db, versionId: string): Promise<boolean> {
   const updated = await db
@@ -31,8 +31,7 @@ export async function startProcessing(db: Db, versionId: string): Promise<boolea
 }
 
 /**
- * L'ingestion ha finito: la versione può essere attivata. In M2 vuol dire testo pulito salvato;
- * da M3 anche chunk ed embedding pronti.
+ * Ingestion is done: clean text, chunks and embeddings are saved and the version can be activated.
  */
 export async function markReady(db: Db, versionId: string): Promise<void> {
   const updated = await db
@@ -45,7 +44,7 @@ export async function markReady(db: Db, versionId: string): Promise<void> {
   }
 }
 
-/** L'elaborazione è fallita in modo definitivo (ritentativi esauriti). */
+/** Processing failed for good (retries exhausted). */
 export async function markFailed(db: Db, versionId: string, error: string): Promise<void> {
   await db
     .update(documentVersions)
@@ -59,9 +58,9 @@ export async function markFailed(db: Db, versionId: string, error: string): Prom
 }
 
 /**
- * Rende interrogabile una versione `ready`: l'unico modo per cambiare ciò che il RAG vede.
- * In una transazione: la versione attiva precedente diventa `superseded`, questa `active`,
- * e la pagina punta a questa.
+ * Makes a `ready` version searchable: the only way to change what the RAG sees.
+ * In one transaction: the previously active version becomes `superseded`, this one `active`, and
+ * the page points to it.
  */
 export async function activateVersion(db: Db, versionId: string): Promise<void> {
   await db.transaction(async (tx) => {
@@ -78,7 +77,7 @@ export async function activateVersion(db: Db, versionId: string): Promise<void> 
       );
     }
 
-    // Prima si spegne la vecchia: l'indice unico ammette una sola versione active per pagina.
+    // Turn the old one off first: the unique index allows a single active version per page.
     await tx
       .update(documentVersions)
       .set({ status: "superseded" })
@@ -100,8 +99,8 @@ export async function activateVersion(db: Db, versionId: string): Promise<void> 
 }
 
 /**
- * Se il sito ha versioni ancora da elaborare (`fetched` o `processing`). Quando non ne ha più,
- * l'ingestion di un crawl è finita: si possono rifare le sedi del sito.
+ * Whether the site still has versions to process (`fetched` or `processing`). When none are left,
+ * the ingestion of a crawl is over and the site's locations can be extracted again.
  */
 export async function hasPendingVersions(db: Db, sourceId: string): Promise<boolean> {
   const [row] = await db

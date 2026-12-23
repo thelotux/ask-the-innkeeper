@@ -29,14 +29,14 @@ const columns = {
   hoursNote: sourceLocations.hoursNote,
 };
 
-/** Le sedi di un sito. */
+/** A site's locations. */
 export async function listLocations(db: Db | Tx, sourceId: string): Promise<SourceLocation[]> {
   return locationsQuery(db, sourceId);
 }
 
 /**
- * Le sedi di un sito, bloccate fino alla fine della transazione: un'estrazione in contemporanea
- * non può cancellarle mentre si salvano chunk che puntano a loro.
+ * A site's locations, locked until the end of the transaction: a concurrent extraction can't delete
+ * them while chunks pointing to them are being saved.
  */
 export async function lockLocations(tx: Tx, sourceId: string): Promise<SourceLocation[]> {
   return locationsQuery(tx, sourceId).for("key share");
@@ -51,8 +51,8 @@ function locationsQuery(db: Db | Tx, sourceId: string) {
 }
 
 /**
- * Sostituisce le sedi di un sito con quelle nuove. I chunk che puntavano alle vecchie tornano
- * a null (vincolo `on delete set null`): chi chiama li riassegna nella stessa transazione.
+ * Replaces a site's locations with the new ones. Chunks that pointed to the old ones go back to
+ * null (`on delete set null` constraint): the caller reassigns them in the same transaction.
  */
 export async function replaceLocations(
   tx: Tx,
@@ -72,8 +72,8 @@ export async function replaceLocations(
 }
 
 /**
- * Se le sedi del sito si possono estrarre adesso: nessun crawl in coda o in corso, che
- * porterebbe altre pagine. `neverExtracted` dice se il sito non le ha mai avute.
+ * Whether the site's locations can be extracted now: no crawl queued or running, which would bring
+ * in more pages. `neverExtracted` says whether the site has never had them.
  */
 export async function locationsState(
   db: Db,

@@ -1,6 +1,6 @@
 /**
- * Sedi dei ristoranti: estrazione (con un modello finto), assegnazione ai chunk e filtro
- * della ricerca. Le città sono inventate, per non incrociare le sedi dei siti di sviluppo.
+ * Restaurant locations: extraction (with a fake model), assignment to the chunks and search filter.
+ * The cities are made up, so they don't clash with the locations of the development sites.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
@@ -52,7 +52,7 @@ afterAll(async () => {
   await database.close();
 });
 
-/** Embedding "a sacco di parole": testi con parole in comune sono vicini. */
+/** "Bag of words" embeddings: texts with words in common are close. */
 const embedder: EmbeddingProvider = (() => {
   const vectorOf = (text: string) => {
     const vector = new Array<number>(1536).fill(0);
@@ -90,7 +90,7 @@ type Extracted = {
   hoursNote?: string | null;
 };
 
-/** Un modello finto che "trova" le sedi date e registra il messaggio ricevuto. */
+/** A fake model that "finds" the given locations and records the message it received. */
 function fakeLlm(locations: Extracted[], inputs: string[] = []): LlmProvider {
   return {
     model: "modello-finto",
@@ -111,7 +111,7 @@ function fakeLlm(locations: Extracted[], inputs: string[] = []): LlmProvider {
 }
 
 const tag = crypto.randomUUID().slice(0, 6);
-/** Città inventate, uniche per esecuzione. */
+/** Made-up cities, unique per run. */
 const NORD = `Vallescura${tag}`;
 const SUD = `Montebruno${tag}`;
 
@@ -159,7 +159,7 @@ async function addPage(
 
 const LONG = "Cucina di terra con prodotti del territorio, pasta fatta a mano ogni mattina.";
 
-/** Una catena con due sedi: un menu per sede e una pagina sulla storia. */
+/** A chain with two locations: one menu per location and a page about its history. */
 async function chain() {
   const site = await newSite(`Catena ${tag}`);
   await addPage(
@@ -238,23 +238,23 @@ describe("sedi di un ristorante", () => {
       cuisine: ["pesce"],
       openingHours: { lun: closed, dom: open, sab: { status: "open", slots: [] } },
     });
-    // Di nessun giorno si sa niente: nessun orario, non "chiuso".
+    // Nothing is known about any day: no hours, not "closed".
     expect(mine.find((c) => c.city === SUD)?.openingHours).toBeNull();
 
-    // Un ristorante per tipo di cucina: si cerca solo in quelli che lo dichiarano...
+    // A restaurant by cuisine type: search only those that declare it...
     const pesce = await questionScope(db, "quali ristoranti di pesce sono aperti il lunedì?");
     const idOf = (city: string) => mine.find((c) => c.city === city)?.id ?? "";
     expect(pesce.searchIn).toContain(idOf(NORD));
     expect(pesce.searchIn).not.toContain(idOf(SUD));
-    // ... un piatto invece può averlo chiunque.
+    // ... while anyone can have a dish.
     expect((await questionScope(db, "chi fa la frittura di pesce?")).searchIn).toEqual([]);
 
-    // Un ristorante nominato: solo le sue schede, e nessun limite.
+    // A named restaurant: only its cards, and no limit.
     const named = await questionScope(db, `che orari fa Catena ${tag}?`);
     expect(new Set(named.cards.map((c) => c.sourceId))).toEqual(new Set([site.id]));
     expect(named.maxPerSource).toBeUndefined();
 
-    // Una città trascinata dalla conversazione non nasconde il ristorante nominato.
+    // A city carried over from the conversation doesn't hide the named restaurant.
     const other = await newSite(`Locanda ${tag}`);
     const place = { name: "Locanda", city: `Pianura${tag}`, address: null, aliases: [] };
     await db.insert(sourceLocations).values({ ...place, sourceId: other.id });
@@ -266,7 +266,7 @@ describe("sedi di un ristorante", () => {
   test("una nuova estrazione sostituisce le sedi; le pagine nuove prendono la sede subito", async () => {
     const site = await chain();
     await extractLocations({ db, llm: fakeLlm(locationsOfChain) }, site.id);
-    // Il sito ora dice una sola sede: i chunk tornano tutti validi per il ristorante.
+    // The site now has a single location: all chunks apply to the whole restaurant again.
     await extractLocations({ db, llm: fakeLlm([locationsOfChain[0] as Extracted]) }, site.id);
     expect(await listLocations(db, site.id)).toHaveLength(1);
     expect((await chunkPlaces(site.id)).every((c) => c.city === null)).toBe(true);
@@ -286,7 +286,7 @@ describe("sedi di un ristorante", () => {
   test("una domanda che nomina una città cerca solo lì: altre sedi e altri ristoranti esclusi", async () => {
     const site = await chain();
     await extractLocations({ db, llm: fakeLlm(locationsOfChain) }, site.id);
-    // Un altro ristorante, con una sola sede nell'altra città.
+    // Another restaurant, with a single location in the other city.
     const other = await newSite(`Trattoria ${tag}`);
     await addPage(
       other,
@@ -315,7 +315,7 @@ describe("sedi di un ristorante", () => {
     );
     expect(found.sort()).toEqual([`Catena ${SUD}: 1,60`, `Catena ${tag}: 1990`].sort());
 
-    // Senza città: tutto.
+    // No city: everything.
     const all = await search({ db, embedder }, "quanto costano gli arrosticini", {
       strategy: "hybrid",
       sourceIds: [site.id, other.id],
@@ -332,13 +332,13 @@ describe("sedi di un ristorante", () => {
       .values({ sourceId: site.id, status: "running" })
       .returning({ id: crawlRuns.id });
 
-    // Pagine tutte elaborate, ma il crawl ne porterà altre.
+    // All pages are processed, but the crawl will bring more.
     expect(await enqueueLocationsWhenIdle(deps, site.id, { changed: true })).toBe(false);
     await db
       .update(crawlRuns)
       .set({ status: "completed" })
       .where(eq(crawlRuns.id, run?.id ?? ""));
-    // Un crawl senza novità estrae le sedi solo se il sito non le ha mai avute.
+    // A crawl with nothing new extracts the locations only if the site has never had them.
     expect(await enqueueLocationsWhenIdle(deps, site.id, { changed: false })).toBe(true);
     await extractLocations({ db, llm: fakeLlm(locationsOfChain) }, site.id);
     expect(await enqueueLocationsWhenIdle(deps, site.id, { changed: false })).toBe(false);

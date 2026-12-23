@@ -1,7 +1,7 @@
 /**
- * Sceglie al massimo `total` risultati e non più di `maxPerSource` per sito. I posti si danno a
- * giri: prima il migliore di ogni sito, poi il secondo di ognuno, e così via; quindi un sito con
- * molte pagine non toglie il posto agli altri. L'ordine di partenza (per pertinenza) resta.
+ * Picks at most `total` results and no more than `maxPerSource` per site. Places are handed out in
+ * rounds: first each site's best, then each one's second, and so on, so a site with many pages
+ * doesn't push the others out. The original order (by relevance) is kept.
  */
 export function diversify<T extends { sourceId: string }>(
   items: readonly T[],

@@ -1,4 +1,4 @@
-// turndown-plugin-gfm non ha tipi: servono solo i plugin che usiamo.
+// turndown-plugin-gfm has no types: only the plugins we use are declared.
 declare module "turndown-plugin-gfm" {
   import type TurndownService from "turndown";
   export const gfm: TurndownService.Plugin;

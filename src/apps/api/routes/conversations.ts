@@ -16,9 +16,9 @@ const messageBody = z.object({ question: z.string().trim().min(1).max(2000) });
 export type ConversationsRoutesOptions = ChatDeps;
 
 /**
- * Rotte della chat. Fino a M6 servono il token admin (ogni domanda costa chiamate a
- * pagamento: una chat aperta a chiunque spenderebbe soldi) e le conversazioni non hanno utente.
- * In M6 diventano `requireRole("user")` e ogni utente vede solo le sue.
+ * Chat routes. Until M6 they require the admin token (every question makes paid calls, so a public
+ * chat would let anyone spend money) and conversations have no user.
+ * In M6 they become `requireRole("user")` and each user sees only their own.
  */
 export const conversationsRoutes: FastifyPluginAsync<ConversationsRoutesOptions> = async (
   app,
@@ -44,8 +44,8 @@ export const conversationsRoutes: FastifyPluginAsync<ConversationsRoutesOptions>
   });
 
   /**
-   * Invia una domanda e riceve la risposta in streaming (Server-Sent Events):
-   * `start` → `sources` → `delta`… → `done`. Chiudere la connessione interrompe la risposta.
+   * Sends a question and receives the streamed answer (Server-Sent Events):
+   * `start` → `sources` → `delta`… → `done`. Closing the connection stops the answer.
    */
   app.post("/conversations/:id/messages", guard, async (request, reply) => {
     const params = idParams.safeParse(request.params);
@@ -62,7 +62,7 @@ export const conversationsRoutes: FastifyPluginAsync<ConversationsRoutesOptions>
       return reply.code(404).send({ error: "not_found" });
     }
 
-    // Da qui la risposta la scriviamo noi, un evento alla volta.
+    // From here on we write the response ourselves, one event at a time.
     reply.hijack();
     const raw = reply.raw;
     raw.writeHead(200, {
@@ -93,7 +93,7 @@ export const conversationsRoutes: FastifyPluginAsync<ConversationsRoutesOptions>
         send,
       );
     } catch (error) {
-      // Conversazione eliminata tra il controllo e l'inizio, o errore prima della risposta.
+      // Conversation deleted between the check and the start, or an error before the answer.
       const status = error instanceof ConversationNotFoundError ? "not_found" : "failed";
       if (status === "failed") request.log.error({ err: error }, "chat non riuscita");
       send({ type: "done", status: "failed", citations: [], timings: {}, error: status });

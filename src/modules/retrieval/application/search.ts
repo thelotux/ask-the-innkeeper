@@ -24,102 +24,110 @@ import {
 export interface RetrievalDeps {
   db: Db;
   embedder: EmbeddingProvider;
-  /** Senza reranker la ricerca si ferma all'ordine della fusione. */
+  /** Without a reranker the search stops at the fusion order. */
   reranker?: RerankProvider;
   onWarning?: (message: string, error: unknown) => void;
 }
 
 /**
- * - `dense`: solo vettori; `sparse`: solo ricerca testuale;
- * - `hybrid`: le due fuse con RRF; `hybrid-rerank` (default): poi il reranker e il taglio.
- * Le prime tre servono a confrontare le varianti nella valutazione.
+ * - `dense`: vectors only; `sparse`: full-text search only;
+ * - `hybrid`: the two fused with RRF; `hybrid-rerank` (default): then the reranker and the cutoff.
+ * The first three are used to compare the variants in the evaluation.
  */
 export type SearchStrategy = "dense" | "sparse" | "hybrid" | "hybrid-rerank";
 
 export interface SearchOptions {
-  /** Chunk restituiti; 10 è quanto riceve l'LLM (deciso in M1). */
+  /** Chunks returned; 10 is what the LLM receives (decided in M1). */
   topK?: number;
-  /** Limita la ricerca a questi siti. */
+  /** Limits the search to these sites. */
   sourceIds?: readonly string[];
   /**
-   * Limita la ricerca ai ristoranti con queste sedi, e ai loro chunk di quelle sedi o validi
-   * per tutto il ristorante (vedi `findMentionedLocations`).
+   * Limits the search to the restaurants with these locations, and to their chunks that belong to
+   * those locations or apply to the whole restaurant (see `findMentionedLocations`).
    */
   locationIds?: readonly string[];
   strategy?: SearchStrategy;
   /**
-   * Chunk al massimo per ristorante, per le domande che ne riguardano più di uno (vedi
-   * `questionScope`). Senza, i chunk migliori passano da qualunque sito arrivino.
+   * Maximum chunks per restaurant, for questions about more than one (see `questionScope`). Without
+   * it the best chunks get through whatever site they come from.
    */
   maxPerSource?: number;
   /**
-   * Testo per la ricerca testuale, se diverso dalla domanda: la chat ci aggiunge parole chiave
-   * e nomi propri della riscrittura. Il reranker usa sempre `query`.
+   * Text for the full-text search, if different from the question: the chat adds the keywords and
+   * proper nouns from the rewrite. The reranker always uses `query`.
    */
   sparseQuery?: string;
-  /** Testo per il vettore, se diverso dalla domanda: senza la città, quando è già un filtro. */
+  /**
+   * Text for the vector, if different from the question: without the city, when it is already a
+   * filter.
+   */
   denseQuery?: string;
 }
 
 export const SEARCH_DEFAULTS = {
   topK: 10,
-  /** Candidati presi da ciascuna ricerca prima della fusione. */
+  /** Candidates taken from each search before the fusion. */
   candidatesPerSearch: 40,
-  /** Candidati dati al reranker: più sono, più costa e più tempo ci vuole. */
+  /**
+   * Candidates given to the reranker: the more there are, the more it costs and the longer it
+   * takes.
+   */
   rerankCandidates: 20,
-  /** Chunk per ristorante che vanno all'LLM quando la domanda ne riguarda più di uno. */
+  /** Chunks per restaurant sent to the LLM when the question is about more than one. */
   maxPerSource: 3,
   /**
-   * Con il limite per ristorante: candidati per ristorante (qualcuno in più di `maxPerSource`,
-   * così tra quelli sceglie il reranker) e candidati in tutto. Dal database se ne prendono di
-   * più, perché poi si tolgono i doppioni.
+   * With the per-restaurant limit: candidates per restaurant (a few more than `maxPerSource`, so
+   * the reranker can choose among them) and candidates overall. More are fetched from the database
+   * because duplicates are removed afterwards.
    */
   perSourceFetched: 8,
   perSourceCandidates: 4,
   perSourceRerankCandidates: 32,
   /**
-   * Dopo il rerank passano all'LLM solo i chunk con almeno questa frazione del punteggio del
-   * primo. I punteggi del reranker cambiano molto da domanda a domanda (il chunk giusto può
-   * valere 0,2 o 0,8), quindi una soglia fissa taglierebbe risposte giuste: una relativa no.
+   * After reranking, only chunks with at least this fraction of the top score reach the LLM.
+   * Reranker scores vary a lot from question to question (the right chunk can score 0.2 or 0.8), so
+   * a fixed threshold would cut correct answers; a relative one doesn't.
    */
   relativeCutoff: 0.5,
   /**
-   * Se anche il migliore è sotto questo punteggio, il sito non ha la risposta: nessun chunk.
-   * Misurato sul set di valutazione (2026-12-18): nelle domande senza risposta il migliore
-   * prende 0,008–0,093, in quelle con risposta almeno 0,199. 0,15 sta in mezzo.
+   * If even the best chunk scores below this, the site doesn't have the answer: no chunks.
+   * Measured on the evaluation set (2026-12-18): for questions with no answer the best chunk scores
+   * 0.008–0.093, for those with an answer at least 0.199. 0.15 sits in between.
    */
   minScore: 0.15,
 } as const;
 
 export interface SearchHit extends ChunkDetails {
-  /** Posizione (da 1) nella ricerca per vettori e in quella testuale; null se assente. */
+  /** Position (from 1) in the vector search and in the full-text search; null if absent. */
   denseRank: number | null;
   sparseRank: number | null;
   rrfScore: number;
-  /** Punteggio del reranker (0–1); null se non usato o non riuscito. */
+  /** Reranker score (0–1); null if not used or failed. */
   rerankScore: number | null;
 }
 
 export interface SearchResult {
-  /** I chunk che vanno all'LLM, dal più pertinente. */
+  /** The chunks sent to the LLM, most relevant first. */
   hits: SearchHit[];
-  /** Candidati riordinati dal reranker ma esclusi dal taglio o dal limite per ristorante. */
+  /**
+   * Candidates reordered by the reranker but excluded by the cutoff or the per-restaurant limit.
+   */
   discarded: SearchHit[];
-  /** false se il reranker era previsto ma è fallito (si usa l'ordine della fusione). */
+  /** false if the reranker was expected but failed (the fusion order is used). */
   reranked: boolean;
   timings: { embedMs: number; dbMs: number; rerankMs: number };
 }
 
 export class EmbeddingModelMismatchError extends Error {}
 
-/** Il testo che il reranker legge: lo stesso che ha avuto l'embedding. */
+/** The text the reranker reads: the same one that was embedded. */
 const rerankText = (hit: ChunkDetails) => `${hit.contextHeader}\n\n${hit.content}`;
 
 /**
- * Ricerca dei chunk per una domanda.
- * Il vettore della domanda si calcola fuori dalla transazione; le due ricerche e il caricamento
- * dei chunk stanno in una transazione di sola lettura (serve per le impostazioni `set local`
- * dell'indice HNSW, che con il pooler in transaction mode valgono solo dentro una transazione).
+ * Searches the chunks for a question.
+ * The question's vector is computed outside the transaction; the two searches and the loading of
+ * the chunks run in a read-only transaction (needed for the HNSW index's `set local` settings,
+ * which with the pooler in transaction mode only apply inside a transaction).
  */
 export async function search(
   deps: RetrievalDeps,
@@ -206,7 +214,7 @@ export async function search(
       const order = await deps.reranker.rerank(
         query,
         candidates.map(rerankText),
-        // Con il limite servono tutti i punteggi: i primi 10 potrebbero essere di un solo sito.
+        // With the limit all scores are needed: the top 10 could all come from a single site.
         maxPerSource ? candidates.length : topK,
       );
       hits = order.flatMap(({ index, score }) => {
@@ -215,7 +223,7 @@ export async function search(
       });
       reranked = true;
     } catch (error) {
-      // Meglio risultati un po' meno ordinati che nessuna risposta: si tiene l'ordine RRF.
+      // Slightly less ordered results are better than no answer: keep the RRF order.
       deps.onWarning?.("rerank non riuscito, uso l'ordine della fusione", error);
     }
     timings.rerankMs = Math.round(performance.now() - start);
@@ -229,7 +237,7 @@ export async function search(
   return { hits: selected, discarded, reranked, timings };
 }
 
-/** Il taglio dopo il rerank (vedi SEARCH_DEFAULTS.relativeCutoff e minScore). */
+/** The cutoff after reranking (see SEARCH_DEFAULTS.relativeCutoff and minScore). */
 export function selectForLlm(hits: readonly SearchHit[]): {
   selected: SearchHit[];
   discarded: SearchHit[];
@@ -241,46 +249,48 @@ export function selectForLlm(hits: readonly SearchHit[]): {
   return { selected: hits.filter(keep), discarded: hits.filter((hit) => !keep(hit)) };
 }
 
-/** Una sede con la sua scheda: indirizzo, cucina e orari ricavati dal sito. */
+/** A location with its card: address, cuisine and hours extracted from the site. */
 export type LocationCard = Omit<LocationRow, "aliases">;
 
 const toCard = ({ aliases: _, ...card }: LocationRow): LocationCard => card;
 
 /**
- * Le sedi che un testo nomina, per città ("a Pescara") o per altro nome ("Stella Polare").
- * Confronto per parole intere con le sedi note, senza modello: costa una query.
+ * The locations a text names, by city ("a Pescara") or by another name ("Stella Polare").
+ * Whole-word comparison with the known locations, without a model: it costs one query.
  */
 export async function findMentionedLocations(db: Db, text: string): Promise<LocationCard[]> {
   return mentionedLocations(text, await activeLocations(db)).map(toCard);
 }
 
 export interface QuestionScope {
-  /** Le sedi nominate dalla domanda. */
+  /** The locations named by the question. */
   locations: LocationCard[];
   /**
-   * Le sedi a cui limitare la ricerca: quelle nominate e, se si cerca un ristorante per tipo di
-   * cucina, solo quelle che lo dichiarano. Vuoto: si cerca ovunque.
+   * The locations to limit the search to: those named and, when looking for a restaurant by cuisine
+   * type, only those that declare it. Empty: search everywhere.
    */
   searchIn: string[];
-  /** Se la domanda cerca un ristorante per tipo di cucina (`asksVenueByCuisine`). */
+  /** Whether the question looks for a restaurant by cuisine type (`asksVenueByCuisine`). */
   byCuisine: boolean;
-  /** Città e altri nomi di quelle sedi, da togliere dal testo da cercare (`withoutPlaces`). */
+  /**
+   * Cities and other names of those locations, to remove from the search text (`withoutPlaces`).
+   */
   placeNames: string[];
-  /** Limite di chunk per ristorante; assente se la domanda ne riguarda uno solo. */
+  /** Limit on chunks per restaurant; absent if the question is about a single one. */
   maxPerSource?: number;
   /**
-   * Le sedi di cui dare la scheda al modello: quelle nominate, quelle dei ristoranti nominati,
-   * altrimenti tutte; solo quelle con il tipo di cucina chiesto, se ce n'è uno. Così una domanda
-   * su più ristoranti ("di pesce, aperti la domenica") ha orari e cucina di ognuno, anche se i
-   * chunk con quei dati non sono tra i primi 10.
+   * The locations whose cards go to the model: those named, those of the named restaurants,
+   * otherwise all of them; only those with the requested cuisine type, if any. This way a question
+   * about several restaurants ("di pesce, aperti la domenica") has everyone's hours and cuisine,
+   * even if the chunks with that data are not in the top 10.
    */
   cards: LocationCard[];
 }
 
 /**
- * Di quali ristoranti e luoghi parla una domanda. `placesText` è dove cercare i luoghi, dal
- * testo da preferire al ripiego. I ristoranti si cercano solo nella domanda intera, senza nomi
- * propri aggiunti: "Marinara" da solo non dice se è la pizza.
+ * Which restaurants and places a question is about. `placesText` is where to look for places, from
+ * the preferred text to the fallback. Restaurants are only looked up in the full question, without
+ * added proper nouns: "Marinara" alone could just as well be the pizza.
  */
 export async function questionScope(
   db: Db,
@@ -294,15 +304,16 @@ export async function questionScope(
   }
   const named = new Set(names.filter((name) => mentionsRestaurant(question, name)));
   const isNamed = (l: LocationRow) => named.has(l.restaurantName);
-  // Un ristorante nominato che in quella città non c'è: la città viene dalla conversazione di
-  // prima ("e Taverna 12?" dopo una domanda su Chieti), vale il ristorante.
+  // A named restaurant that isn't in that city: the city comes from the earlier conversation ("e
+  // Taverna 12?" after a question about Chieti), so the restaurant wins.
   if (all.some(isNamed) && locations.length > 0 && !locations.some(isNamed)) locations = [];
   const inPlace = locations.length > 0 ? locations : all;
   const ofNamed = inPlace.filter(isNamed);
   const single = new Set(locations.map((l) => l.sourceId)).size === 1;
-  // Un ristorante nominato senza sedi note non ha schede: quelle degli altri non servono.
+  // A named restaurant with no known locations has no cards: the others' cards are not needed.
   const cards = named.size > 0 ? ofNamed : withAskedCuisine(question, inPlace);
-  // Il testo di un ristorante di altra cucina, se arriva al modello, finisce nella risposta.
+  // If an excerpt from a restaurant with another cuisine reaches the model, it ends up in the
+  // answer.
   const byCuisine = named.size === 0 && asksVenueByCuisine(question);
   const onlyTheirTexts = byCuisine && cards.length < inPlace.length;
   return {

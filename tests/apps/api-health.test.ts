@@ -34,7 +34,7 @@ describe("health check dell'API", () => {
       readinessTimeoutMs: 50,
       readinessChecks: {
         database: async () => {},
-        // Come ioredis con Redis spento: la promise non si risolve mai.
+        // Like ioredis with Redis down: the promise never settles.
         redis: () => new Promise(() => {}),
       },
     });

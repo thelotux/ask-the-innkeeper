@@ -1,6 +1,4 @@
-/**
- * Accodamento con jobId deterministico, su Redis vero ma con un prefisso tutto suo.
- */
+/** Enqueueing with a deterministic jobId, on a real Redis but with its own prefix. */
 import { afterAll, describe, expect, test } from "bun:test";
 import { Worker } from "bullmq";
 import IORedis from "ioredis";
@@ -32,7 +30,7 @@ describe("accodamento dei crawl", () => {
     const crawlRunId = crypto.randomUUID();
     await crawlQueue.enqueueCrawl({ crawlRunId });
 
-    // Un Worker di prova porta il job a `completed`.
+    // A test Worker takes the job to `completed`.
     const workerConnection = new IORedis("redis://127.0.0.1:6379", { maxRetriesPerRequest: null });
     const worker = new Worker(QUEUE_NAMES.crawl, async () => "ok", {
       connection: workerConnection,

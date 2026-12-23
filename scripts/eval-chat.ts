@@ -1,14 +1,14 @@
 /**
- * Valutazione delle risposte della chat: domande vere, dalla riscrittura alla risposta, con i
- * controlli del codice (`checks.ts`) e un modello giudice (`judge.ts`). Usa il database e le
- * chiavi del `.env` (chiamate vere a OpenRouter); le conversazioni create si eliminano alla fine.
+ * Evaluates the chat answers: real questions, from rewriting to the answer, with code checks
+ * (`checks.ts`) and a judge model (`judge.ts`). Uses the database and the keys in `.env` (real
+ * calls to OpenRouter). The conversations it creates are deleted at the end.
  *
- * Uso: bun run eval:chat [--runs 3] [--only testo] [--no-judge] [--out file.json]
+ * Usage: bun run eval:chat [--runs 3] [--only text] [--no-judge] [--out file.json]
  *
- * - --runs: quante volte ripetere ogni caso (le risposte cambiano da una volta all'altra);
- * - --only: solo i casi con quel testo nell'id o nella categoria;
- * - --no-judge: solo i controlli del codice, più veloce e meno caro;
- * - --out: salva tutte le risposte con l'esito, per leggerle.
+ * - --runs: how many times to repeat each case (answers vary from run to run);
+ * - --only: only the cases with that text in their id or category;
+ * - --no-judge: code checks only, faster and cheaper;
+ * - --out: saves every answer with its outcome, for reading.
  */
 import { answerQuestion, type ChatDeps, type ChatEvent, createConversation } from "@modules/chat";
 import { conversations } from "@modules/chat/infra/schema";
@@ -63,14 +63,14 @@ interface Result {
   category: ChatCase["category"];
   run: number;
   answer: string;
-  /** Errori trovati dal codice. */
+  /** Errors found by the code checks. */
   failures: string[];
-  /** Errori trovati dal giudice; null se non ha giudicato. */
+  /** Errors found by the judge; null if it did not judge. */
   problems: JudgeProblem[] | null;
-  /** Segnalazioni del giudice scartate perché citano parole assenti dalla risposta. */
+  /** Judge reports discarded because they quote words that are not in the answer. */
   discarded: JudgeProblem[];
   firstTokenMs: number | null;
-  /** Il giudice non ha risposto: la risposta vale solo per i controlli del codice. */
+  /** The judge did not respond: the answer only counts for the code checks. */
   judgeError?: string;
 }
 
@@ -80,7 +80,7 @@ let judgeCost = 0;
 async function runCase(item: ChatCase, run: number): Promise<Result> {
   const { id: conversationId } = await createConversation(database.db);
   createdConversations.push(conversationId);
-  // Il messaggio dato al modello serve al giudice: contiene schede e testi trovati.
+  // The judge needs the message given to the model: it holds the cards and the excerpts found.
   let lastRequest: LlmRequest | undefined;
   const recording: LlmProvider = {
     ...answerer,

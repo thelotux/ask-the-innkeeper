@@ -2,12 +2,12 @@ import { extractText, getDocumentProxy } from "unpdf";
 import { tidy } from "./html-to-markdown";
 
 /**
- * Il livello di testo di un PDF, una pagina dopo l'altra, senza impaginazione. Non è più la
- * conversione usata per indicizzare (la fa il modello, vedi pdf-transcription.ts): serve a
- * controllare la trascrizione. Un PDF fatto solo di immagini dà testo vuoto.
+ * A PDF's text layer, page after page, without the layout. It is no longer the conversion used for
+ * indexing (the model does that, see pdf-transcription.ts): it is used to check the transcription.
+ * A PDF made only of images gives empty text.
  */
 export async function pdfTextLayer(body: Uint8Array): Promise<string> {
-  // PDF.js si prende il buffer: gli si passa una copia, così chi chiama può riusare il suo.
+  // PDF.js takes ownership of the buffer: pass it a copy so the caller can reuse its own.
   const pdf = await getDocumentProxy(new Uint8Array(body));
   try {
     const { text } = await extractText(pdf, { mergePages: true });

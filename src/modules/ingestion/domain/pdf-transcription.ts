@@ -1,8 +1,8 @@
 /**
- * Trascrizione dei PDF (quasi sempre menu) con un modello multimodale. Il testo estratto
- * direttamente dal PDF perde l'impaginazione: i prezzi in colonna si staccano dai piatti,
- * i titoli in font decorativi escono illeggibili, le colonne si mescolano. Il modello vede le
- * pagine come una persona e le riscrive in Markdown con sezioni e una riga per piatto.
+ * Transcribes PDFs (almost always menus) with a multimodal model. Text extracted directly from a
+ * PDF loses the layout: prices in a column come apart from the dishes, headings in decorative fonts
+ * come out unreadable, columns get mixed. The model sees the pages as a person does and rewrites
+ * them in Markdown, with sections and one line per dish.
  */
 export const PDF_TRANSCRIPTION_PROMPT = {
   id: "pdf-transcription",
@@ -19,25 +19,25 @@ export const PDF_TRANSCRIPTION_PROMPT = {
 - Rispondi solo con il Markdown, senza commenti e senza blocchi di codice.`,
 } as const;
 
-/** Toglie l'eventuale blocco ```markdown … ``` in cui il modello a volte avvolge la risposta. */
+/** Removes the ```markdown … ``` block the model sometimes wraps the response in. */
 export function unwrapMarkdown(text: string): string {
   const fenced = text.trim().match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/);
   return (fenced?.[1] ?? text).trim();
 }
 
-/** I prezzi di un testo, normalizzati: "12,00 €", "12.00", "7.50" → "12.00", "7.50". */
+/** The prices in a text, normalised: "12,00 €", "12.00", "7.50" → "12.00", "7.50". */
 function pricesIn(text: string): string[] {
-  // Il Markdown può aver escapato il punto ("7\\.50" a inizio riga): le barre si tolgono.
+  // The Markdown may have escaped the dot ("7\\.50" at the start of a line): remove the
+  // backslashes.
   return [...text.replaceAll("\\", "").matchAll(/(?<![\d.,])(\d{1,4})[.,](\d{2})(?![\d])/g)].map(
     (m) => `${Number(m[1])}.${m[2]}`,
   );
 }
 
 /**
- * Prezzi della trascrizione che non compaiono nel testo del PDF: possibili errori di lettura
- * del modello. È un indizio, non una prova: il testo del PDF a volte spezza i prezzi
- * ("9l'etto .50 €" per 9,50 €). Se il PDF non ha testo (solo immagini) non c'è niente da
- * confrontare e il risultato è vuoto.
+ * Prices in the transcription that don't appear in the PDF's text: possible misreadings by the
+ * model. It is a hint, not proof: a PDF's text sometimes splits prices ("9l'etto .50 €" for 9,50
+ * €). If the PDF has no text (images only) there is nothing to compare and the result is empty.
  */
 export function pricesMissingFromText(transcription: string, pdfText: string): string[] {
   const available = new Set(pricesIn(pdfText));

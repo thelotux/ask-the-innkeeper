@@ -18,13 +18,13 @@ export interface CrawlWorkerDeps {
   logger: Logger;
   db: Db;
   documents: DocumentsDeps;
-  /** Dove accodare l'estrazione delle sedi quando crawl e ingestion del sito sono finiti. */
+  /** Where to queue location extraction once the site's crawl and ingestion are finished. */
   locations: LocationsQueue;
-  /** Crawl in parallelo, su siti diversi: ognuno apre il suo Chromium. */
+  /** Parallel crawls, on different sites: each opens its own Chromium. */
   concurrency?: number;
 }
 
-/** Il Worker BullMQ della coda `crawl`: per ogni job esegue `sources.runCrawl`. */
+/** The BullMQ Worker for the `crawl` queue: runs `sources.runCrawl` for each job. */
 export function createCrawlWorker(deps: CrawlWorkerDeps): Worker<CrawlJob> {
   const httpGet = createHttpTextClient({ userAgent: CRAWLER_USER_AGENT });
 
@@ -32,7 +32,7 @@ export function createCrawlWorker(deps: CrawlWorkerDeps): Worker<CrawlJob> {
     QUEUE_NAMES.crawl,
     async (job) => {
       const { crawlRunId } = job.data;
-      // attemptsMade conta i tentativi già falliti, non quello in corso.
+      // attemptsMade counts the attempts that already failed, not the current one.
       const isLastAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
       const log = deps.logger.child({ crawlRunId, attempt: job.attemptsMade + 1 });
       log.info("crawl iniziato");

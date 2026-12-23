@@ -1,6 +1,6 @@
 /**
- * API pubblica del modulo documents: le pagine scaricate, i loro file e il ciclo di vita
- * delle versioni. Gli altri moduli e le app importano solo da qui.
+ * Public API of the documents module: the downloaded pages, their files and the life cycle of their
+ * versions. Other modules and the apps import only from here.
  */
 export { markMissingPages } from "./application/mark-missing";
 export {

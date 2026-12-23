@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** Variabile facoltativa: vuota (`X=` in un file .env) conta come assente. */
+/** Optional variable: an empty one (`X=` in a .env file) counts as absent. */
 const optionalString = (min: number, message?: string) =>
   z.preprocess(
     (value) => (value === "" ? undefined : value),
@@ -8,15 +8,15 @@ const optionalString = (min: number, message?: string) =>
   );
 
 /**
- * Configurazione letta dalle variabili d'ambiente e validata all'avvio.
- * Se manca qualcosa il processo si ferma subito, invece di fallire alla prima richiesta.
+ * Configuration read from the environment variables and validated at startup.
+ * If something is missing the process stops right away, instead of failing on the first request.
  */
 const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
 
-    // API e worker si collegano al pooler Supabase in modalità transaction.
+    // API and worker connect to the Supabase pooler in transaction mode.
     DATABASE_URL: z.url(),
     DATABASE_POOL_MAX: z.coerce.number().int().positive().default(5),
 
@@ -25,19 +25,19 @@ const envSchema = z
     API_HOST: z.string().default("127.0.0.1"),
     API_PORT: z.coerce.number().int().positive().default(3000),
 
-    // Token admin temporaneo per le rotte admin, finché non c'è il login (M6).
-    // Va mandato come `Authorization: Bearer <token>`. Senza, le rotte admin rispondono 401.
+    // Temporary admin token for the admin routes, until there is a login (M6).
+    // Send it as `Authorization: Bearer <token>`. Without it, admin routes return 401.
     ADMIN_API_TOKEN: optionalString(32, "almeno 32 caratteri"),
 
-    // Dashboard delle code (Bull Board) nell'API: spenta di default, protetta da basic auth.
+    // Queue dashboard (Bull Board) in the API: off by default, protected by basic auth.
     BULL_BOARD_ENABLED: z.stringbool().default(false),
     BULL_BOARD_USERNAME: optionalString(1),
     BULL_BOARD_PASSWORD: optionalString(12, "almeno 12 caratteri"),
   })
   .superRefine((env, ctx) => {
     if (!env.BULL_BOARD_ENABLED) return;
-    // Finché non c'è l'autenticazione degli admin (M6), la dashboard resta fuori dalla produzione:
-    // permette di rilanciare o cancellare job.
+    // Until admin authentication exists (M6), the dashboard stays out of production: it can retry
+    // or delete jobs.
     if (env.NODE_ENV === "production") {
       ctx.addIssue({
         code: "custom",

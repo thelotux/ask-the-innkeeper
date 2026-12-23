@@ -24,7 +24,7 @@ describe("sedi in un testo", () => {
     expect(mentionedLocations("orari della stella polare", locations).map((l) => l.id)).toEqual([
       "sp",
     ]);
-    // "Pescarese" non è Pescara; "Castel" da solo non è nessuna sede.
+    // "Pescarese" is not Pescara; "Castel" alone is not a location.
     expect(mentionedLocations("cucina pescarese a Castel", locations)).toEqual([]);
   });
 
@@ -36,9 +36,9 @@ describe("sedi in un testo", () => {
       "pe",
     );
     expect(of("https://x.it/", "Home", "Le nostre sedi › Pescara")).toBe("pe");
-    // L'altro nome vince: "Cena Stella Polare" è la sede di Castel di Sangro.
+    // The other name wins: "Cena Stella Polare" is the Castel di Sangro location.
     expect(of("https://x.it/cena-stella-polare", "Menu Cena", null)).toBe("sp");
-    // Due sedi a Pescara: "Menu Pescara" è quella senza altri nomi.
+    // Two locations in Pescara: "Menu Pescara" is the one without other names.
     const twoInPescara = [...locations, { id: "sp-pe", city: "Pescara", aliases: ["Riviera"] }];
     expect(
       locationOfChunk(
@@ -52,7 +52,7 @@ describe("sedi in un testo", () => {
         twoInPescara,
       ),
     ).toBe("sp-pe");
-    // Nessuna sede o più di una: vale per tutto il ristorante.
+    // No location or more than one: it applies to the whole restaurant.
     expect(of("https://x.it/chi-siamo", "Chi siamo", "La storia")).toBeNull();
     expect(of("https://x.it/contatti", "Contatti", "Pescara e Castel San Pietro")).toBeNull();
   });

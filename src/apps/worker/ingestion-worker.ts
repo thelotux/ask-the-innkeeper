@@ -8,19 +8,19 @@ import { enqueueLocationsWhenIdle } from "./locations-trigger";
 export interface IngestionWorkerDeps extends IngestionDeps {
   connection: IORedis;
   logger: Logger;
-  /** Dove accodare l'estrazione delle sedi quando crawl e ingestion del sito sono finiti. */
+  /** Where to queue location extraction once the site's crawl and ingestion are finished. */
   locations: LocationsQueue;
-  /** Pagine elaborate in parallelo: il limite tiene basse le chiamate parallele agli embedding. */
+  /** Pages processed in parallel: the limit keeps concurrent embedding calls low. */
   concurrency?: number;
 }
 
-/** Il Worker BullMQ della coda `ingestion`: per ogni job esegue `ingestion.ingestVersion`. */
+/** The BullMQ Worker for the `ingestion` queue: runs `ingestion.ingestVersion` for each job. */
 export function createIngestionWorker(deps: IngestionWorkerDeps): Worker<IngestionJob> {
   const worker = new Worker<IngestionJob>(
     QUEUE_NAMES.ingestion,
     async (job) => {
       const { versionId } = job.data;
-      // attemptsMade conta i tentativi già falliti, non quello in corso.
+      // attemptsMade counts the attempts that already failed, not the current one.
       const isLastAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
       const log = deps.logger.child({ versionId, attempt: job.attemptsMade + 1 });
 

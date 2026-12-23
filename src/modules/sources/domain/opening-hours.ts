@@ -1,11 +1,14 @@
-/** Gli orari di una sede, giorno per giorno, come li dice il sito. */
+/** A location's opening hours, day by day, as the site gives them. */
 export const WEEK_DAYS = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"] as const;
 export type WeekDay = (typeof WEEK_DAYS)[number];
 
 export interface DayHours {
-  /** `unknown`: il sito non lo dice. Diverso da chiuso: non si può dedurre. */
+  /** `unknown`: the site doesn't say. Different from closed: it can't be inferred. */
   status: "open" | "closed" | "unknown";
-  /** Fasce in "HH:MM"; `close` null se il sito dice solo da che ora. Vuoto: aperto, ore non note. */
+  /**
+   * Slots in "HH:MM"; `close` is null if the site only gives a start time. Empty: open, hours
+   * unknown.
+   */
   slots: { open: string; close: string | null }[];
 }
 
@@ -14,8 +17,8 @@ export type OpeningHours = Record<WeekDay, DayHours>;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$|^24:00$/;
 
 /**
- * Toglie quello che non torna nella risposta del modello: orari malformati e fasce su giorni non
- * aperti. Null se di nessun giorno si sa qualcosa.
+ * Removes what doesn't add up in the model's response: malformed times and slots on days that are
+ * not open. Null if nothing is known about any day.
  */
 export function cleanOpeningHours(hours: OpeningHours): OpeningHours | null {
   const cleaned = Object.fromEntries(
@@ -36,7 +39,7 @@ export function formatDayHours({ status, slots }: DayHours): string {
   return slots.map((s) => (s.close ? `${s.open}–${s.close}` : `dalle ${s.open}`)).join(" e ");
 }
 
-/** "lun chiuso, mar 12:00–15:00 e 19:00–23:00, …": ogni giorno per esteso, senza intervalli. */
+/** "lun chiuso, mar 12:00–15:00 e 19:00–23:00, …": every day spelled out, no ranges. */
 export function formatOpeningHours(hours: OpeningHours): string {
   return WEEK_DAYS.map((day) => `${day} ${formatDayHours(hours[day])}`).join(", ");
 }

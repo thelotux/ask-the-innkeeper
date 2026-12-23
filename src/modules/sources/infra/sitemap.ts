@@ -1,7 +1,7 @@
 import type { HttpGetText } from "../application/ports";
 
 export interface ParsedSitemap {
-  /** `index` elenca altre sitemap, `urlset` elenca pagine. */
+  /** `index` lists other sitemaps, `urlset` lists pages. */
   kind: "index" | "urlset";
   locs: string[];
 }
@@ -15,8 +15,8 @@ const ENTITIES: Record<string, string> = {
 };
 
 /**
- * Estrae gli URL da una sitemap XML. Bastano le espressioni regolari: il formato è semplice
- * e ci servono solo i `<loc>` (quelli delle immagini, `<image:loc>`, non corrispondono).
+ * Extracts the URLs from an XML sitemap. Regular expressions are enough: the format is simple and
+ * we only need the `<loc>` tags (the image ones, `<image:loc>`, don't match).
  */
 export function parseSitemap(xml: string): ParsedSitemap {
   const kind = /<sitemapindex[\s>]/i.test(xml) ? "index" : "urlset";
@@ -29,7 +29,7 @@ export function parseSitemap(xml: string): ParsedSitemap {
   return { kind, locs };
 }
 
-/** Sitemap dedicate agli articoli (WordPress e plugin SEO): le saltiamo del tutto. */
+/** Sitemaps dedicated to articles (WordPress and SEO plugins): skip them entirely. */
 const ARTICLE_SITEMAP =
   /(post|posts|news|blog|article|articles|category|tag|author)[-_]?sitemap|sitemap[-_](post|news|blog)/i;
 
@@ -39,9 +39,9 @@ export interface SitemapLimits {
 }
 
 /**
- * Segue le sitemap a partire dai candidati (quelli dichiarati in robots.txt, o /sitemap.xml)
- * e restituisce gli URL delle pagine. Le sitemap illeggibili si ignorano: sono un aiuto
- * alla scoperta, non un requisito.
+ * Follows the sitemaps starting from the candidates (those declared in robots.txt, or /sitemap.xml)
+ * and returns the page URLs. Unreadable sitemaps are ignored: they help discovery but are not
+ * required.
  */
 export async function loadSitemapUrls(
   candidates: readonly string[],

@@ -8,7 +8,7 @@ import type { VersionNotifier } from "./ports";
 export interface RegisterVersionInput {
   sourceId: string;
   crawlRunId: string | null;
-  /** URL canonico della pagina (come lo produce il crawler). */
+  /** The page's canonical URL (as the crawler produces it). */
   url: string;
   title: string | null;
   kind: "html" | "pdf";
@@ -27,14 +27,13 @@ export interface DocumentsDeps {
   db: Db;
   storage: FileStorage;
   notifier: VersionNotifier;
-  /** Errori non bloccanti (es. notifica fallita: la recupera la riconciliazione). */
+  /** Non-blocking errors (e.g. a failed notification: reconciliation recovers it). */
   onWarning?: (message: string, error: unknown) => void;
 }
 
 /**
- * Impronta dell'ultima versione non fallita di una pagina. Una versione `failed` non conta:
- * se il contenuto è rimasto uguale, il crawl successivo crea una versione nuova e l'ingestion
- * viene ritentata da sola.
+ * Hash of a page's latest version that has not failed. A `failed` version doesn't count: if the
+ * content is unchanged, the next crawl creates a new version and ingestion is retried on its own.
  */
 async function lastGoodHash(db: Db | Tx, documentId: string): Promise<string | null> {
   const [row] = await db
@@ -47,9 +46,9 @@ async function lastGoodHash(db: Db | Tx, documentId: string): Promise<string | n
 }
 
 /**
- * Registra una pagina scaricata. Se il contenuto non è cambiato aggiorna solo "vista l'ultima
- * volta"; altrimenti salva il file nello storage, crea una versione `fetched` e, dopo il commit,
- * notifica l'ingestion. Una pagina segnata come sparita che ricompare torna visibile.
+ * Registers a downloaded page. If the content is unchanged it only updates "last seen"; otherwise
+ * it saves the file to storage, creates a `fetched` version and, after the commit, notifies
+ * ingestion. A page marked as gone that comes back becomes visible again.
  */
 export async function registerVersion(
   deps: DocumentsDeps,
@@ -57,7 +56,7 @@ export async function registerVersion(
 ): Promise<RegisterVersionResult> {
   const { db } = deps;
 
-  // Percorso veloce, senza transazione: il caso più comune è "pagina non cambiata".
+  // Fast path, without a transaction: the most common case is "page unchanged".
   const [existing] = await db
     .select({ id: documents.id })
     .from(documents)
@@ -68,15 +67,15 @@ export async function registerVersion(
     return { outcome: "unchanged", documentId: existing.id };
   }
 
-  // 1. Prima il file: se poi la transazione fallisce resta un file orfano, che è innocuo.
+  // 1. The file first: if the transaction then fails an orphan file is left, which is harmless.
   const versionId = randomUUID();
   const storageKey = `${input.sourceId}/${versionId}.${input.kind}`;
   await deps.storage.put(storageKey, input.body, input.contentType);
 
-  // 2. Pagina e versione in una sola transazione.
+  // 2. Page and version in a single transaction.
   const result = await db.transaction(async (tx): Promise<RegisterVersionResult> => {
-    // L'upsert blocca la riga della pagina fino al commit: due registrazioni della stessa
-    // pagina in parallelo vengono serializzate e non producono numeri di versione duplicati.
+    // The upsert locks the page row until the commit: two parallel registrations of the same page
+    // are serialised and don't produce duplicate version numbers.
     const [page] = await tx
       .insert(documents)
       .values({ sourceId: input.sourceId, url: input.url, title: input.title })
@@ -92,8 +91,8 @@ export async function registerVersion(
       .returning({ id: documents.id });
     if (!page) throw new Error("upsert della pagina senza risultato");
 
-    // Ricontrollo dentro la transazione: nel frattempo un'altra registrazione può aver
-    // già salvato lo stesso contenuto.
+    // Check again inside the transaction: another registration may have saved the same content in
+    // the meantime.
     if ((await lastGoodHash(tx, page.id)) === input.contentHash) {
       return { outcome: "unchanged", documentId: page.id };
     }
@@ -127,8 +126,8 @@ export async function registerVersion(
     return result;
   }
 
-  // 3. Dopo il commit: se la notifica fallisce, la versione resta `fetched` e la
-  //    riconciliazione la rimette in coda.
+  // 3. After the commit: if the notification fails, the version stays `fetched` and reconciliation
+  //    queues it again.
   await deps.notifier
     .versionFetched({ versionId, documentId: result.documentId, sourceId: input.sourceId })
     .catch((error) => deps.onWarning?.("notifica della nuova versione fallita", error));

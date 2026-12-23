@@ -1,4 +1,4 @@
-/** Una pagina che blocca il browser non deve appendere il crawl. Browser vero, sito locale. */
+/** A page that blocks the browser must not hang the crawl. Real browser, local site. */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,7 +11,7 @@ let intermittentRequests = 0;
 beforeAll(async () => {
   server = createServer((request, response) => {
     response.setHeader("content-type", "text/html; charset=utf-8");
-    // JavaScript che non finisce mai: la lettura della pagina non riceve risposta.
+    // JavaScript that never ends: reading the page gets no response.
     if (request.url === "/bloccata") {
       response.end("<p>x</p><script>setTimeout(() => { for (;;) {} }, 0)</script>");
     } else if (request.url === "/intermittente" && ++intermittentRequests === 1) {
@@ -36,7 +36,7 @@ test("una pagina bloccata scade, e la successiva si scarica con un browser nuovo
   try {
     await expect(fetcher.fetch(`${root}/bloccata`)).rejects.toThrow("nessuna risposta entro 3000");
     expect(await fetcher.fetch(`${root}/menu`)).toMatchObject({ kind: "html", title: "Ok" });
-    // Bloccata solo la prima volta: il secondo tentativo, con un browser nuovo, riesce.
+    // Blocked only the first time: the second attempt, with a new browser, succeeds.
     expect(await fetcher.fetch(`${root}/intermittente`)).toMatchObject({ kind: "html" });
     expect(intermittentRequests).toBe(2);
   } finally {

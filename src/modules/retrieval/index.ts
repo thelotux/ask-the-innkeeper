@@ -1,7 +1,7 @@
 /**
- * Modulo `retrieval`: trova i chunk utili per una domanda.
- * Ricerca per vettori e testuale, fuse con Reciprocal Rank Fusion, poi un reranker.
- * Non possiede tabelle: legge in SQL quelle di ingestion, documents e sources.
+ * `retrieval` module: finds the chunks that help answer a question.
+ * Vector and full-text search, merged with Reciprocal Rank Fusion, then a reranker.
+ * It owns no tables: it reads those of ingestion, documents and sources in SQL.
  */
 export {
   EmbeddingModelMismatchError,

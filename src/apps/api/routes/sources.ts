@@ -13,15 +13,15 @@ const createSourceBody = z.object({
   rootUrl: z.string().min(1).max(2000),
   excludePatterns: z.array(z.string().min(1).max(200)).max(50).optional(),
   includePatterns: z.array(z.string().min(1).max(200)).max(50).optional(),
-  /** Da 1 ora a 1 anno; default 168 (una settimana). */
+  /** From 1 hour to 1 year; default 168 (one week). */
   crawlIntervalHours: z.number().int().min(1).max(8760).optional(),
 });
 
 export type SourcesRoutesOptions = CreateSourceDeps;
 
-/** Rotte admin dei siti. */
+/** Admin routes for the websites. */
 export const sourcesRoutes: FastifyPluginAsync<SourcesRoutesOptions> = async (app, deps) => {
-  // Aggiunge un sito e accoda il primo crawl. Risponde subito: il crawl dura minuti.
+  // Adds a site and queues its first crawl. Responds right away: the crawl takes minutes.
   app.post("/sources", { preHandler: requireRole("admin") }, async (request, reply) => {
     const body = createSourceBody.safeParse(request.body);
     if (!body.success) {

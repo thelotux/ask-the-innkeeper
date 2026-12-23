@@ -1,5 +1,5 @@
-# Servizi locali non coperti da Supabase.
-# Postgres, pooler e Storage li avvia la CLI di Supabase (`supabase start`).
+# Local services not covered by Supabase.
+# The Supabase CLI (`supabase start`) starts Postgres, the pooler and Storage.
 services:
   redis:
     image: redis:7-alpine
@@ -7,7 +7,7 @@ services:
       - "6379:6379"
     volumes:
       - redis-data:/data
-    # noeviction: BullMQ non deve perdere job se Redis si riempie.
+    # noeviction: BullMQ must not lose jobs if Redis fills up.
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
 
 volumes:

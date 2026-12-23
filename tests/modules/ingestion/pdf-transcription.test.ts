@@ -10,7 +10,7 @@ describe("trascrizione dei PDF", () => {
   });
 
   test("segnala i prezzi trascritti che il testo del PDF non contiene", () => {
-    // "7\\.50": il testo del PDF passa dalla pulizia Markdown, che escapa i punti.
+    // "7\\.50": the PDF's text goes through the Markdown cleaning, which escapes dots.
     const pdfText = "Pallotte 15,00 € 7,00 €\nCostata\n7\\.50 € l'etto 9l'etto .50 €";
     const transcription =
       "- **Pallotte** — 7,00 €\n- **Costata** — 7.50 € l'etto\n- **Fiorentina** — 9.50 € l'etto\n- **Inventato** — 21,00 €";

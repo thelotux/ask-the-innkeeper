@@ -1,23 +1,23 @@
 /**
- * Le dipendenze esterne del crawl, come interfacce: il ciclo di crawl si testa con implementazioni
- * finte, le implementazioni vere (Playwright, fetch) stanno in infra/.
+ * The crawl's external dependencies, as interfaces: the crawl loop is tested with fakes, the real
+ * implementations (Playwright, fetch) are in infra/.
  */
 
 export type PageKind = "html" | "pdf" | "other";
 
 export interface FetchedPage {
   requestedUrl: string;
-  /** URL dopo i redirect. */
+  /** URL after redirects. */
   finalUrl: string;
   status: number;
   contentType: string;
   kind: PageKind;
-  /** Il file da conservare: HTML dopo l'esecuzione del JavaScript (UTF-8), oppure il PDF. */
+  /** The file to keep: HTML after the JavaScript has run (UTF-8), or the PDF. */
   body: Uint8Array;
-  /** Testo visibile della pagina (solo HTML). */
+  /** Visible text of the page (HTML only). */
   text: string | null;
   title: string | null;
-  /** Link assoluti trovati nella pagina (solo HTML). */
+  /** Absolute links found in the page (HTML only). */
   links: string[];
 }
 
@@ -31,20 +31,22 @@ export interface HttpTextResponse {
   body: string;
 }
 
-/** GET semplice per i file di servizio (robots.txt, sitemap), che non richiedono un browser. */
+/** Plain GET for service files (robots.txt, sitemaps), which don't need a browser. */
 export type HttpGetText = (url: string) => Promise<HttpTextResponse>;
 
 export interface RobotsPolicy {
   isAllowed(url: string): boolean;
-  /** Pausa richiesta dal sito tra due richieste, se dichiarata. */
+  /** Pause between two requests asked for by the site, if declared. */
   crawlDelayMs: number | null;
   sitemaps: string[];
-  /** Valorizzato se robots.txt non era leggibile e quindi tutto è vietato. */
+  /** Set if robots.txt could not be read and everything is therefore disallowed. */
   unavailableReason: string | null;
 }
 
-/** Coda dei crawl. `apps` la collega a BullMQ; il job usa `crawlRunId` come id, quindi
- * accodare due volte lo stesso crawl non lo esegue due volte. */
+/**
+ * Crawl queue. `apps` connects it to BullMQ; the job uses `crawlRunId` as its id, so queueing the
+ * same crawl twice doesn't run it twice.
+ */
 export interface CrawlQueue {
   enqueueCrawl(job: { crawlRunId: string }): Promise<void>;
 }

@@ -8,7 +8,7 @@ import {
   withAskedCuisine,
 } from "@modules/sources";
 
-/** Martedì 22 dicembre 2026, 12:44 in Italia. */
+/** Tuesday 22 December 2026, 12:44 in Italy. */
 const NOW = new Date("2026-12-22T11:44:00Z");
 const slot = (open: string, close: string | null) => ({ open, close });
 const open = (...slots: DayHours["slots"]): DayHours => ({ status: "open", slots });
@@ -55,7 +55,7 @@ describe("chi è aperto", () => {
     ["ven", 1230, "open"],
     ["sab", 1230, "open"],
     ["dom", undefined, "unknown"],
-    // L'una di notte di domenica: vale ancora la sera di sabato.
+    // One in the morning on Sunday: Saturday evening still applies.
     ["dom", 60, "open"],
     ["dom", 780, "unknown"],
   ] as const)("%s %s → %s", (day, minute, expected) => {

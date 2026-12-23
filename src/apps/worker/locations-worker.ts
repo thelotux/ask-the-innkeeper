@@ -9,7 +9,9 @@ export interface LocationsWorkerDeps extends ExtractLocationsDeps {
   logger: Logger;
 }
 
-/** Il Worker della coda `locations`: ricava le sedi di un sito e le assegna ai chunk. */
+/**
+ * The Worker for the `locations` queue: extracts a site's locations and assigns them to the chunks.
+ */
 export function createLocationsWorker(deps: LocationsWorkerDeps): Worker<LocationsJob> {
   const worker = new Worker<LocationsJob>(
     QUEUE_NAMES.locations,
@@ -32,7 +34,7 @@ export function createLocationsWorker(deps: LocationsWorkerDeps): Worker<Locatio
         ? { locations: result.locations.length, assignedChunks: result.assignedChunks }
         : result;
     },
-    // Una alla volta: è un job raro e ogni estrazione è una chiamata al modello.
+    // One at a time: the job is rare and each extraction is a model call.
     { connection: deps.connection, concurrency: 1 },
   );
   worker.on("failed", (job, error) => {

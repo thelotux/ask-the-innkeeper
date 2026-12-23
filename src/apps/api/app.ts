@@ -7,27 +7,27 @@ import { chatPageRoute } from "./routes/chat-page";
 import { type ConversationsRoutesOptions, conversationsRoutes } from "./routes/conversations";
 import { type SourcesRoutesOptions, sourcesRoutes } from "./routes/sources";
 
-/** Un controllo di prontezza: deve completarsi senza errori se la dipendenza è raggiungibile. */
+/** A readiness check: it must complete without errors if the dependency is reachable. */
 export type ReadinessCheck = () => Promise<void>;
 
 export interface ApiDependencies {
   logger: Logger;
   readinessChecks: Record<string, ReadinessCheck>;
-  /** Oltre questo tempo un controllo conta come fallito. Default 2000 ms. */
+  /** A check that takes longer than this counts as failed. Default 2000 ms. */
   readinessTimeoutMs?: number;
-  /** Se presente, monta la dashboard delle code su /admin/queues. */
+  /** If present, mounts the queue dashboard on /admin/queues. */
   bullBoard?: BullBoardOptions;
-  /** Token admin temporaneo (fino a M6). Senza, le rotte admin rispondono sempre 401. */
+  /** Temporary admin token (until M6). Without it, admin routes always return 401. */
   adminToken?: string;
-  /** Se presente, monta le rotte dei siti. */
+  /** If present, mounts the website routes. */
   sources?: SourcesRoutesOptions;
-  /** Se presente, monta le rotte della chat. */
+  /** If present, mounts the chat routes. */
   chat?: ConversationsRoutesOptions;
 }
 
 /**
- * Costruisce l'app Fastify senza avviarla: i test la usano con `app.inject()`,
- * main.ts la collega alle dipendenze reali e la mette in ascolto.
+ * Builds the Fastify app without starting it: tests use it through `app.inject()`, main.ts wires it
+ * to the real dependencies and starts listening.
  */
 export function buildApi(deps: ApiDependencies) {
   const app = Fastify({ loggerInstance: deps.logger });
@@ -41,10 +41,10 @@ export function buildApi(deps: ApiDependencies) {
     app.register(chatPageRoute);
   }
 
-  // Liveness: il processo risponde. Non tocca le dipendenze.
+  // Liveness: the process responds. It doesn't touch the dependencies.
   app.get("/health/live", async () => ({ status: "ok" }));
 
-  // Readiness: il processo può servire richieste (database e Redis raggiungibili).
+  // Readiness: the process can serve requests (database and Redis are reachable).
   app.get("/health/ready", async (_request, reply) => {
     const entries = await Promise.all(
       Object.entries(deps.readinessChecks).map(async ([name, check]) => {

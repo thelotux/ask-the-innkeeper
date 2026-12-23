@@ -3,8 +3,8 @@ import pino, { type Logger } from "pino";
 export type { Logger };
 
 /**
- * Logger strutturato (JSON) condiviso da API e worker.
- * In sviluppo l'output si rende leggibile passandolo a pino-pretty (vedi script dev).
+ * Structured (JSON) logger shared by the API and the worker.
+ * In development, pipe the output to pino-pretty to make it readable.
  */
 export function createLogger(options: { name: string; level: string }): Logger {
   return pino({

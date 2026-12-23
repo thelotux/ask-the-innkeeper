@@ -1,8 +1,8 @@
 /**
- * Job di ingestion (pulizia, chunk, embedding, attivazione) su Postgres e Storage locali.
- * Gli embedding sono finti (nessuna chiamata a OpenRouter), ma dello stesso modello configurato
- * di default: l'indice attivo che il test eventualmente crea è quello che userebbe il worker.
- * Ogni test crea il suo sito e cancella solo quello che ha creato.
+ * Ingestion job (cleaning, chunks, embeddings, activation) on local Postgres and Storage.
+ * The embeddings are fake (no calls to OpenRouter) but use the default configured model: if the
+ * test creates an active index, it is the one the worker would use.
+ * Each test creates its own site and deletes only what it created.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
@@ -51,7 +51,7 @@ afterAll(async () => {
   await database.close();
 });
 
-/** Vettori finti ma validi: 1536 numeri che dipendono dal testo. */
+/** Fake but valid vectors: 1536 numbers that depend on the text. */
 function fakeEmbedder(calls: string[][] = []): EmbeddingProvider {
   const vectorOf = (text: string) =>
     Array.from({ length: 1536 }, (_, i) => Math.sin(text.length + i));
@@ -67,7 +67,7 @@ function fakeEmbedder(calls: string[][] = []): EmbeddingProvider {
   };
 }
 
-/** Un lettore di PDF finto: restituisce il Markdown dato e registra le richieste. */
+/** A fake PDF reader: returns the given Markdown and records the requests. */
 function fakePdfReader(markdown: string, requests: PdfReadRequest[] = []): PdfReader {
   return {
     model: "lettore-finto",
@@ -93,7 +93,7 @@ async function chunksOf(versionId: string) {
 
 const host = () => `https://test-${crypto.randomUUID().slice(0, 8)}.example`;
 
-/** Un sito con una pagina scaricata, come la lascia il crawler: versione `fetched`. */
+/** A site with one downloaded page, as the crawler leaves it: a `fetched` version. */
 async function fetchedPage(html: string, path = "/menu") {
   const root = host();
   const [source] = await db
@@ -121,7 +121,7 @@ async function fetchedPage(html: string, path = "/menu") {
   return saved.versionId;
 }
 
-/** Una nuova versione della stessa pagina, con un altro contenuto. */
+/** A new version of the same page, with different content. */
 async function newVersionOf(versionId: string, html: string) {
   const [page] = await db
     .select({ sourceId: documentVersions.sourceId, documentId: documentVersions.documentId })
@@ -163,7 +163,7 @@ async function cleanTextOf(versionId: string) {
 const MENU =
   "<html><body><nav>Home Menu</nav><main><h1>Menu</h1><p>Carbonara 12 €</p></main><footer>Tel. 0871 000000</footer></body></html>";
 
-/** Un sito con un PDF scaricato. Il corpo non è un PDF vero: il lettore è finto. */
+/** A site with a downloaded PDF. The body is not a real PDF: the reader is fake. */
 async function fetchedPdf(path = "/wp-content/uploads/2025/03/Carta%20menu.pdf") {
   const root = host();
   const [source] = await db
@@ -207,10 +207,10 @@ describe("ingestion dei PDF", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]?.filename).toBe("Carta menu.pdf");
     expect(new TextDecoder().decode(requests[0]?.pdf)).toBe("%PDF-1.4 finto");
-    // Il blocco ```markdown si toglie; il Markdown pulito si salva accanto al PDF.
+    // The ```markdown block is removed; the clean Markdown is saved next to the PDF.
     expect(await cleanTextOf(versionId)).toStartWith("# Menu\n\n## Il buon inizio (antipasti)");
     const saved = await chunksOf(versionId);
-    // La sezione dei dolci è corta: si unisce alla precedente e tiene il suo titolo.
+    // The desserts section is short: it is merged into the previous one and keeps its heading.
     expect(saved.map((c) => c.heading)).toEqual(["Menu › Il buon inizio (antipasti)"]);
     expect(saved[0]?.content).toContain("**I dolci**");
     expect(saved[0]?.content).toContain("**Pallotte cac e ov** — 7,00 €");
@@ -263,11 +263,11 @@ describe("ingestion di una versione", () => {
     expect(saved[0]).toMatchObject({
       ordinal: 0,
       heading: "Menu",
-      // L'h1 ripete il titolo della pagina: nell'intestazione compare una volta sola.
+      // The h1 repeats the page title: it appears only once in the header.
       contextHeader: "Prova · Menu",
       content: "Carbonara 12 €",
     });
-    // Al modello va l'intestazione di contesto seguita dal contenuto.
+    // The model gets the context header followed by the content.
     expect(calls).toEqual([["Prova · Menu\n\nCarbonara 12 €"]]);
 
     const vectors = await db
@@ -319,7 +319,7 @@ describe("ingestion di una versione", () => {
   test("reindex rifà testo e chunk di una versione attiva, dal file salvato", async () => {
     const versionId = await fetchedPage(MENU);
     await ingestVersion(deps(), versionId, { isLastAttempt: false });
-    // Come se la pagina fosse stata elaborata con regole vecchie.
+    // As if the page had been processed with old rules.
     await db.update(chunks).set({ content: "Vecchio" }).where(eq(chunks.versionId, versionId));
     const calls: string[][] = [];
     const reindex = (options?: { dryRun: boolean }) =>
@@ -338,7 +338,7 @@ describe("ingestion di una versione", () => {
     expect(version?.status).toBe("active");
     expect(await listActiveVersions(db, version?.sourceId ?? "")).toMatchObject([{ versionId }]);
 
-    // Niente di nuovo: nessuna chiamata agli embedding.
+    // Nothing new: no calls for embeddings.
     expect(await reindex()).toEqual({ outcome: "unchanged" });
     expect(calls).toHaveLength(1);
   });
@@ -348,7 +348,7 @@ describe("ingestion di una versione", () => {
     const pdfReader = fakePdfReader("# Menu\n\nCarbonara 12 €");
     await ingestVersion({ ...deps(), pdfReader }, versionId, { isLastAttempt: false });
     await db.update(chunks).set({ content: "Vecchio" }).where(eq(chunks.versionId, versionId));
-    // `deps()` ha un lettore di PDF che fallisce se lo si chiama.
+    // `deps()` has a PDF reader that fails if called.
     expect((await reindexVersion(deps(), versionId)).outcome).toBe("changed");
     expect((await chunksOf(versionId))[0]?.content).toBe("Carbonara 12 €");
   });

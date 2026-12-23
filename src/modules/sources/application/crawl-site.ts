@@ -5,11 +5,11 @@ import type { FetchedPage, PageFetcher, RobotsPolicy } from "./ports";
 
 export interface CrawlLimits {
   maxPages: number;
-  /** Profondità massima dei link seguiti: 0 = homepage, 1 = link della homepage, … */
+  /** Maximum depth of the links followed: 0 = home page, 1 = links on the home page, … */
   maxDepth: number;
-  /** Pausa minima tra due richieste allo stesso sito. */
+  /** Minimum pause between two requests to the same site. */
   minDelayMs: number;
-  /** Tetto alla pausa chiesta da robots.txt (Crawl-delay), per non bloccare il worker. */
+  /** Cap on the pause requested by robots.txt (Crawl-delay), so it can't block the worker. */
   maxDelayMs: number;
 }
 
@@ -20,16 +20,16 @@ export const DEFAULT_CRAWL_LIMITS: CrawlLimits = {
   maxDelayMs: 10_000,
 };
 
-/** Una pagina scaricata con successo, pronta per essere salvata come versione. */
+/** A successfully downloaded page, ready to be saved as a version. */
 export interface CrawledPage {
-  /** URL canonico (dopo i redirect e la normalizzazione): identifica la pagina. */
+  /** Canonical URL (after redirects and normalisation): identifies the page. */
   url: string;
   kind: "html" | "pdf";
   status: number;
   contentType: string;
   title: string | null;
   body: Uint8Array;
-  /** Impronta del contenuto: se non cambia tra due crawl, la pagina non è cambiata. */
+  /** Content hash: if it doesn't change between two crawls, the page hasn't changed. */
   contentHash: string;
   depth: number;
 }
@@ -37,29 +37,29 @@ export interface CrawledPage {
 export interface CrawlFailure {
   url: string;
   reason: string;
-  /** Codice HTTP, se il server ha risposto con un errore; assente per errori di rete o timeout. */
+  /** HTTP status, if the server responded with an error; absent for network errors or timeouts. */
   status?: number;
 }
 
 export interface CrawlReport {
-  /** URL canonici delle pagine scaricate con successo. */
+  /** Canonical URLs of the pages downloaded successfully. */
   pageUrls: string[];
   failures: CrawlFailure[];
   skipped: { robots: number; rules: number; offSite: number; notAPage: number };
   /**
-   * `true` se il crawl si è fermato per il limite di pagine con altri URL ancora da visitare.
-   * In quel caso le pagine non viste non vanno considerate sparite.
+   * `true` if the crawl stopped at the page limit with other URLs still to visit.
+   * In that case the pages not seen must not be treated as gone.
    */
   truncated: boolean;
-  /** Valorizzato se robots.txt del sito non era leggibile: il crawl non ha scaricato nulla. */
+  /** Set if the site's robots.txt could not be read: the crawl downloaded nothing. */
   robotsUnavailable: string | null;
 }
 
 export interface CrawlEnvironment {
   fetcher: PageFetcher;
-  /** robots.txt di un'origine (schema + host). Chiamato una volta per origine. */
+  /** robots.txt of an origin (scheme + host). Called once per origin. */
   loadRobots(origin: string): Promise<RobotsPolicy>;
-  /** URL delle pagine elencate nelle sitemap candidate. */
+  /** URLs of the pages listed in the candidate sitemaps. */
   loadSitemapUrls(candidates: string[]): Promise<string[]>;
   sleep(ms: number): Promise<void>;
 }
@@ -69,12 +69,12 @@ export interface CrawlSiteInput {
   rules: CrawlRules;
   limits?: CrawlLimits;
   env: CrawlEnvironment;
-  /** Chiamato per ogni pagina scaricata. Se lancia un errore, il crawl si interrompe. */
+  /** Called for each downloaded page. If it throws, the crawl stops. */
   onPage(page: CrawledPage): Promise<void>;
   signal?: AbortSignal;
 }
 
-/** Impronta del contenuto: testo visibile per l'HTML (ignora markup e script), byte per i PDF. */
+/** Content hash: visible text for HTML (ignores markup and scripts), bytes for PDFs. */
 export function contentHash(page: Pick<FetchedPage, "kind" | "text" | "body">): string {
   const hash = createHash("sha256");
   if (page.kind === "html") {
@@ -86,9 +86,9 @@ export function contentHash(page: Pick<FetchedPage, "kind" | "text" | "body">): 
 }
 
 /**
- * Visita un sito in ampiezza (prima la homepage e le pagine delle sitemap, poi i loro link),
- * una richiesta alla volta e con una pausa tra le richieste, rispettando robots.txt,
- * le regole di esclusione e i limiti. Non salva nulla: consegna le pagine a `onPage`.
+ * Visits a site breadth-first (the home page and the sitemap pages first, then their links), one
+ * request at a time and with a pause between requests, respecting robots.txt, the exclusion rules
+ * and the limits. It saves nothing: it hands the pages to `onPage`.
  */
 export async function crawlSite(input: CrawlSiteInput): Promise<CrawlReport> {
   const limits = input.limits ?? DEFAULT_CRAWL_LIMITS;
@@ -121,10 +121,10 @@ export async function crawlSite(input: CrawlSiteInput): Promise<CrawlReport> {
     return report;
   }
 
-  // URL già messi in coda o già scaricati, in forma canonica: ognuno si visita una volta sola.
+  // URLs already queued or downloaded, in canonical form: each is visited only once.
   const seen = new Set<string>();
   const queue: { url: string; depth: number }[] = [];
-  // URL canonici già consegnati a onPage.
+  // Canonical URLs already handed to onPage.
   const delivered = new Set<string>();
 
   const enqueue = (candidate: string, depth: number, base?: string) => {
@@ -156,8 +156,8 @@ export async function crawlSite(input: CrawlSiteInput): Promise<CrawlReport> {
   let requests = 0;
 
   while (queue.length > 0) {
-    // Anche le richieste fallite hanno un tetto: un sito pieno di link rotti non deve
-    // tenere impegnato il worker all'infinito.
+    // Failed requests are capped too: a site full of broken links must not keep the worker busy
+    // forever.
     if (report.pageUrls.length >= limits.maxPages || requests >= limits.maxPages * 2) {
       report.truncated = true;
       break;
@@ -182,7 +182,7 @@ export async function crawlSite(input: CrawlSiteInput): Promise<CrawlReport> {
       continue;
     }
 
-    // Dopo un redirect la pagina va identificata con l'URL finale.
+    // After a redirect the page must be identified by its final URL.
     const finalUrl = normalizeUrl(fetched.finalUrl) ?? item.url;
     if (finalUrl !== item.url) {
       if (!isSameSite(finalUrl, rootUrl)) {
@@ -191,7 +191,7 @@ export async function crawlSite(input: CrawlSiteInput): Promise<CrawlReport> {
       }
       seen.add(finalUrl);
     }
-    // La stessa pagina può arrivare da due strade: un link diretto e un redirect.
+    // The same page can be reached in two ways: a direct link and a redirect.
     if (delivered.has(finalUrl)) continue;
 
     if (fetched.status >= 400) {

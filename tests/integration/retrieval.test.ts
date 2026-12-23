@@ -1,7 +1,7 @@
 /**
- * Ricerca ibrida su Postgres locale. Le pagine passano dall'ingestion vera con embedding finti
- * "a sacco di parole" (parole uguali → vettori vicini), dello stesso modello configurato.
- * Ogni ricerca è limitata ai siti creati dal test, che cancella solo quelli.
+ * Hybrid search on the local Postgres. The pages go through the real ingestion with fake "bag of
+ * words" embeddings (same words → close vectors), for the same configured model.
+ * Each search is limited to the sites created by the test, which deletes only those.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { cleanTextKeyOf, noopVersionNotifier, registerVersion } from "@modules/documents";
@@ -45,7 +45,7 @@ afterAll(async () => {
   await database.close();
 });
 
-/** Ogni parola va in una delle 1536 dimensioni: testi con parole in comune sono vicini. */
+/** Each word goes into one of the 1536 dimensions: texts with words in common are close. */
 function bagOfWordsEmbedder(): EmbeddingProvider {
   const vectorOf = (text: string) => {
     const vector = new Array<number>(1536).fill(0);
@@ -54,7 +54,7 @@ function bagOfWordsEmbedder(): EmbeddingProvider {
       for (const char of word) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 1536;
       vector[hash] = (vector[hash] ?? 0) + 1;
     }
-    vector[0] = (vector[0] ?? 0) + 0.01; // nessun vettore nullo
+    vector[0] = (vector[0] ?? 0) + 0.01; // no null vectors
     return vector;
   };
   return {
@@ -68,7 +68,7 @@ function bagOfWordsEmbedder(): EmbeddingProvider {
 
 const embedder = bagOfWordsEmbedder();
 
-/** Un sito con alcune pagine già elaborate (versioni attive). */
+/** A site with some pages already processed (active versions). */
 async function siteWith(pages: Record<string, string>, name = "Osteria di prova") {
   const root = `https://test-${crypto.randomUUID().slice(0, 8)}.example`;
   const [source] = await db
@@ -133,12 +133,12 @@ describe("ricerca ibrida", () => {
 
   test("la ricerca testuale mette le parole in OR e toglie le parole vuote", async () => {
     const sourceId = await siteWith({ "/menu": MENU, "/olio": OLIO });
-    // "avete" e "che" non sono nel testo: in AND non troverebbe nulla.
+    // "avete" and "che" are not in the text: with AND it would find nothing.
     const result = await search({ db, embedder }, "che vini avete?", {
       sourceIds: [sourceId],
       strategy: "sparse",
     });
-    // La sezione "Vini" è corta e sta nel chunk degli antipasti, con il suo titolo nel testo.
+    // The "Vini" section is short and sits in the starters chunk, with its heading in the text.
     expect(result.hits).toHaveLength(1);
     expect(result.hits[0]?.content).toContain("**Vini**");
   });
@@ -201,7 +201,7 @@ describe("ricerca ibrida", () => {
       model: "finto",
       rerank: async (_q, docs, topN) =>
         docs
-          // Punteggi vicini (0,5–0,6): passano tutti il taglio, conta solo l'ordine invertito.
+          // Close scores (0.5–0.6): all pass the cutoff, only the reversed order matters.
           .map((_, index) => ({ index, score: 0.5 + index / (10 * docs.length) }))
           .reverse()
           .slice(0, topN),
@@ -276,7 +276,7 @@ describe("ricerca ibrida", () => {
       "Grande",
     );
     const small = await siteWith({ "/menu": MENU }, "Piccolo");
-    // Il reranker preferisce il sito grande, ma tiene anche l'altro sopra il taglio.
+    // The reranker prefers the big site, but keeps the other one above the cutoff too.
     const reranker: RerankProvider = {
       model: "finto",
       rerank: async (_query, texts, topN) =>

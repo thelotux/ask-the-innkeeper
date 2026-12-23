@@ -12,7 +12,7 @@ import type {
 } from "../../../src/modules/sources/application/ports";
 import { createCrawlRules } from "../../../src/modules/sources/domain/crawl-rules";
 
-/** Un sito finto: per ogni URL, i link della pagina oppure una risposta particolare. */
+/** A fake site: for each URL, the page's links or a special response. */
 type FakePage = { links?: string[]; status?: number; redirectTo?: string; kind?: "pdf" | "other" };
 
 function fakeSite(pages: Record<string, FakePage>): PageFetcher & { requested: string[] } {

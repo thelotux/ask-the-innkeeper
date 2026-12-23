@@ -7,7 +7,7 @@ const sse = (lines: string[]) =>
     new ReadableStream({
       start(controller) {
         const text = lines.join("\n");
-        // A pezzi irregolari, come arrivano dalla rete.
+        // In irregular pieces, as they arrive from the network.
         for (let i = 0; i < text.length; i += 7) {
           controller.enqueue(new TextEncoder().encode(text.slice(i, i + 7)));
         }

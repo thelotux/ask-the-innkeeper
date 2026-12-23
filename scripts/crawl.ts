@@ -1,8 +1,8 @@
 /**
- * Crawl di prova: scansiona un sito con le regole reali e salva le pagine in una cartella,
- * senza toccare database né code. Serve a vedere cosa prende il crawler su un sito vero.
+ * Trial crawl: crawls a site with the real rules and saves the pages to a folder, without touching
+ * the database or the queues. Shows what the crawler picks up on a real site.
  *
- * Uso: bun run crawl <url> [cartella di output] [--exclude=regex,...] [--include=regex,...]
+ * Usage: bun run crawl <url> [output folder] [--exclude=regex,...] [--include=regex,...]
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -34,7 +34,7 @@ if (!rootUrl) {
 const outputDir = outputArg ?? join("crawl-output", new URL(rootUrl).hostname);
 await mkdir(outputDir, { recursive: true });
 
-/** Nome di file leggibile per una pagina: il percorso dell'URL con i separatori sostituiti. */
+/** Readable file name for a page: the URL path with its separators replaced. */
 function fileName(page: CrawledPage, index: number): string {
   const url = new URL(page.url);
   const slug = `${url.pathname}${url.search}`

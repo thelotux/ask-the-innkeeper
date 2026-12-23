@@ -4,13 +4,13 @@ import type { Db } from "@platform/db/client";
 import type { LocationsQueue } from "../queues";
 
 /**
- * Accoda l'estrazione delle sedi quando il sito è fermo: crawl chiuso e nessuna pagina da
- * elaborare. La chiamano sia il worker del crawl sia quello dell'ingestion, ognuno dopo aver
- * salvato il proprio stato: chi finisce per ultimo vede l'altro già chiuso e accoda.
- * Guardare solo le pagine non basta: se l'ingestion tiene il passo del crawl, dopo ogni
- * pagina sembra finita (11 estrazioni per un sito di 16 pagine).
+ * Queues location extraction once the site is idle: crawl closed and no pages left to process. Both
+ * the crawl and the ingestion workers call it, each after saving its own state: whichever finishes
+ * last sees the other already closed and queues the job.
+ * Looking at the pages alone is not enough: if ingestion keeps up with the crawl, it looks finished
+ * after every page (11 extractions for a 16-page site).
  *
- * `changed: false` (un crawl senza novità) accoda solo se il sito non ha mai avuto le sedi.
+ * `changed: false` (a crawl with nothing new) only queues if the site has never had locations.
  */
 export async function enqueueLocationsWhenIdle(
   deps: { db: Db; locations: LocationsQueue },

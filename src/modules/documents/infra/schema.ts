@@ -25,8 +25,8 @@ export const versionStatus = pgEnum("document_version_status", [
 ]);
 
 /**
- * Una pagina di un sito (o un file collegato, es. un menu in PDF).
- * `activeVersionId` è l'unica versione visibile al retrieval: lo sposta solo `activateVersion`.
+ * A page of a site (or a linked file, e.g. a PDF menu).
+ * `activeVersionId` is the only version retrieval can see: only `activateVersion` moves it.
  */
 export const documents = pgTable(
   "documents",
@@ -43,13 +43,13 @@ export const documents = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  // Tipo di ritorno esplicito: documents e document_versions si riferiscono a vicenda
-  // e TypeScript non riesce a dedurlo da solo.
+  // Explicit return type: documents and document_versions refer to each other and TypeScript can't
+  // infer it on its own.
   (t): PgTableExtraConfigValue[] => [
     unique("documents_source_url_unique").on(t.sourceId, t.url),
-    // Serve alla FK composta di document_versions (document_id, source_id).
+    // Needed by the composite FK of document_versions (document_id, source_id).
     unique("documents_id_source_unique").on(t.id, t.sourceId),
-    // La versione attiva deve appartenere a questa pagina.
+    // The active version must belong to this page.
     foreignKey({
       name: "documents_active_version_fk",
       columns: [t.activeVersionId, t.id],
@@ -58,14 +58,14 @@ export const documents = pgTable(
   ],
 );
 
-/** Il contenuto di una pagina a un certo crawl. Nasce solo se l'hash del testo pulito cambia. */
+/** A page's content at a given crawl. Created only when the content hash changes. */
 export const documentVersions = pgTable(
   "document_versions",
   {
     id: uuid().primaryKey().defaultRandom(),
     documentId: uuid().notNull(),
     sourceId: uuid().notNull(),
-    // SET NULL: ripulire lo storico delle scansioni non deve cancellare i contenuti.
+    // SET NULL: clearing the crawl history must not delete the content.
     crawlRunId: uuid().references(() => crawlRuns.id, { onDelete: "set null" }),
     versionNumber: integer().notNull(),
     status: versionStatus().notNull().default("fetched"),
@@ -80,20 +80,20 @@ export const documentVersions = pgTable(
   },
   (t): PgTableExtraConfigValue[] => [
     unique("document_versions_number_unique").on(t.documentId, t.versionNumber),
-    // Serve alla FK composta documents (active_version_id, id).
+    // Needed by the composite FK of documents (active_version_id, id).
     unique("document_versions_id_document_unique").on(t.id, t.documentId),
-    // La versione appartiene a una pagina dello stesso sito: niente combinazioni incoerenti.
+    // The version belongs to a page of the same site: no inconsistent combinations.
     foreignKey({
       name: "document_versions_document_fk",
       columns: [t.documentId, t.sourceId],
       foreignColumns: [documents.id, documents.sourceId],
     }).onDelete("cascade"),
-    // Al massimo una versione `active` per pagina.
+    // At most one `active` version per page.
     uniqueIndex("document_versions_one_active_per_document")
       .on(t.documentId)
       .where(sql`${t.status} = 'active'`),
     check("document_versions_number_positive", sql`${t.versionNumber} > 0`),
-    // La riconciliazione cerca le versioni ferme: solo quelle non ancora lavorate.
+    // Reconciliation looks for stalled versions: only the ones not processed yet.
     index("document_versions_pending_idx")
       .on(t.status, t.createdAt)
       .where(sql`${t.status} in ('fetched', 'processing')`),

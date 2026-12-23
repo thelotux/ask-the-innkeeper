@@ -1,6 +1,6 @@
 /**
- * Chat su Postgres locale con modelli finti: nessuna chiamata a OpenRouter.
- * Ogni test crea il suo sito e le sue conversazioni e cancella solo quelli.
+ * Chat on the local Postgres with fake models: no calls to OpenRouter.
+ * Each test creates its own site and conversations and deletes only those.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
@@ -70,7 +70,7 @@ const embedder: EmbeddingProvider = {
   embedQuery: async () => Array.from({ length: 1536 }, () => 1),
 };
 
-/** Mette in cima i chunk con la parola "Pastora" del sito di prova. */
+/** Ranks the test site's chunks with the word "Pastora" first. */
 const reranker: RerankProvider = {
   model: "rerank-finto",
   rerank: async (_q, docs, topN) =>
@@ -80,7 +80,7 @@ const reranker: RerankProvider = {
       .slice(0, topN),
 };
 
-/** Un modello finto che risponde con i pezzi dati e registra le richieste. */
+/** A fake model that responds with the given pieces and records the requests. */
 const everyDay = (day: DayHours): OpeningHours => ({
   lun: day,
   mar: day,
@@ -210,7 +210,7 @@ describe("chat", () => {
       citations: [{ marker: 1, url }],
     });
 
-    // Al modello: estratti senza numeri né URL, e la domanda.
+    // Given to the model: excerpts without numbers or URLs, and the question.
     const prompt = answerer.requests[0]?.messages.at(-1)?.content ?? "";
     expect(prompt).toContain('<sito ristorante="Osteria di prova">');
     expect(prompt).not.toContain(url);
@@ -251,7 +251,7 @@ describe("chat", () => {
     expect(sourcesEvent).toMatchObject({
       searchRequest: { query: "prezzo della Pastora di prova", source: "rewrite" },
     });
-    // Chi risponde vede la domanda dell'utente e che cosa vuol dire nella conversazione.
+    // The answering model sees the user's question and what it means in the conversation.
     expect(answerer.requests[0]?.messages.at(-1)?.content).not.toContain("vuol dire:");
     expect(answerer.requests[1]?.messages.at(-1)?.content).toContain(
       "Domanda: e quanto costa?\n(nella conversazione vuol dire: prezzo della Pastora di prova)",
@@ -316,7 +316,7 @@ describe("chat", () => {
     const events = await ask(depsWith(answerer.llm), conversationId, "pecora?");
     expect(events.at(-1)).toMatchObject({ type: "done", status: "failed" });
     expect((await messagesOf(conversationId))[1]?.error).toContain("non ha prodotto testo");
-    // La risposta ragiona poco: elenchi più completi senza un'attesa troppo lunga.
+    // The answer reasons briefly: more complete lists without too long a wait.
     expect(answerer.requests[0]?.reasoning).toBe("low");
   });
 
@@ -326,7 +326,7 @@ describe("chat", () => {
       .select({ id: sources.id })
       .from(sources)
       .where(eq(sources.rootUrl, url.replace("/menu", "/")));
-    // Città inventata: non incrocia le sedi dei siti di sviluppo.
+    // Made-up city: it doesn't clash with the locations of the development sites.
     const city = `Roccaprova${crypto.randomUUID().slice(0, 6)}`;
     await db.insert(sourceLocations).values({
       sourceId: source?.id ?? "",
@@ -350,9 +350,9 @@ describe("chat", () => {
     const prompt = answerer.requests[0]?.messages.at(-1)?.content ?? "";
     expect(prompt).toContain("  Cucina: pesce\n  Orari: lun non indicato,");
     expect(prompt).toContain("dom chiuso\n  Nota sugli orari: Aperto solo d'estate.");
-    // Il modello sa che giorno è: serve per "oggi" e "stasera".
+    // The model knows what day it is: needed for "oggi" and "stasera".
     expect(prompt).toMatch(/^Adesso: (lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica) /);
-    // Con una città, solo le schede di quella città.
+    // With a city, only that city's cards.
     expect(prompt.match(/^- /gm)).toHaveLength(1);
     expect((await messagesOf(conversationId))[1]?.searchRequest?.locations).toEqual([
       "Osteria di prova · Osteria al Colle",
@@ -367,7 +367,7 @@ describe("chat", () => {
         .select({ id: sources.id })
         .from(sources)
         .where(eq(sources.rootUrl, url.replace("/menu", "/")));
-      // Due ristoranti diversi: con uno solo i chiusi si mostrano sempre.
+      // Two different restaurants: with a single one the closed ones are always shown.
       await db
         .update(sources)
         .set({ restaurantName: `Osteria di prova ${status}` })
@@ -430,7 +430,7 @@ describe("chat", () => {
     await ask(depsWith(fakeLlm(["x"], { failAfter: 0 }).llm), conversationId, "domanda persa");
     const rewriter = fakeLlm([]);
     await ask(depsWith(fakeLlm(["ok"]).llm, rewriter.llm), conversationId, "nuova domanda");
-    // Lo storico è vuoto: è come un primo messaggio, niente riscrittura.
+    // The history is empty: it is like a first message, so no rewrite.
     expect(rewriter.requests).toHaveLength(0);
   });
 

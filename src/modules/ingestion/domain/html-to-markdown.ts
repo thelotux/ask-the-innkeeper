@@ -1,7 +1,7 @@
 import TurndownService from "turndown";
 import { tables } from "turndown-plugin-gfm";
 
-/** Elementi che non portano testo utile (o non ne portano affatto). */
+/** Elements that carry no useful text (or no text at all). */
 const ALWAYS_REMOVED = new Set([
   "HEAD",
   "TITLE",
@@ -26,16 +26,16 @@ const ALWAYS_REMOVED = new Set([
   "NAV",
 ]);
 
-/** Banner dei cookie e widget di prenotazione di terze parti, riconosciuti da id e classi. */
+/** Cookie banners and third-party booking widgets, recognised by id and class. */
 const NOISE =
   /cookie|consent|gdpr|iubenda|cookiebot|onetrust|cmplz|thefork|quandoo|opentable|covermanager/i;
 
-/** Contenitori di contenuto: un header o un footer qui dentro fa parte del testo della pagina. */
+/** Content containers: a header or footer inside one is part of the page's text. */
 const CONTENT_CONTAINERS = new Set(["MAIN", "ARTICLE", "SECTION"]);
 
 /**
- * Testo dei link che spostano solo nella pagina. Gli altri link interni si tengono: molti siti
- * scrivono i piatti del menu dentro `<a href="#">`.
+ * Text of links that only move within the page. Other internal links are kept: many sites write the
+ * menu's dishes inside `<a href="#">`.
  */
 const PAGE_JUMP =
   /^\W*(vai|salta|passa|torna|skip|jump|back|scroll|go)\s+(al|alla|ai|all|a|su|in|to|down)\b.{0,40}$/i;
@@ -80,21 +80,21 @@ function isNoise(element: DomElement, options: HtmlToMarkdownOptions): boolean {
 
 export interface HtmlToMarkdownOptions {
   /**
-   * La homepage tiene il footer: spesso contiene telefono, indirizzo o orari. Nelle altre pagine
-   * il footer è lo stesso e si toglie, così quelle informazioni restano una volta sola.
+   * The home page keeps its footer: it often holds the phone number, address or hours. On other
+   * pages the footer is the same and is removed, so that information appears only once.
    */
   isHomepage: boolean;
 }
 
 /**
- * Testo di una pagina HTML in Markdown, senza il rumore che si ripete su tutto il sito.
- * Regola semplice, una pagina alla volta:
- * - navigazione, header della pagina, banner dei cookie, widget, form e media si tolgono sempre;
- * - il footer della pagina si tiene solo nella homepage;
- * - header e footer dentro `main`, `article` o `section` sono contenuto e restano
- *   (es. il titolo di una sezione del menu).
- * I link diventano testo semplice: gli URL non aiutano la ricerca. Si tolgono solo quelli che
- * spostano nella pagina ("vai al contenuto", "torna su").
+ * The text of an HTML page as Markdown, without the noise repeated across the site.
+ * A simple rule, one page at a time:
+ * - navigation, page header, cookie banners, widgets, forms and media are always removed;
+ * - the page footer is kept only on the home page;
+ * - headers and footers inside `main`, `article` or `section` are content and stay (e.g. the
+ *   heading of a menu section).
+ * Links become plain text: URLs don't help the search. Only links that move within the page are
+ * removed ("vai al contenuto", "torna su").
  */
 export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions): string {
   const service = new TurndownService({
@@ -104,8 +104,8 @@ export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions): st
   });
   service.use(tables);
 
-  // Un titolo che va a capo con <br> resta su una riga: altrimenti la seconda parte del titolo
-  // finirebbe nel testo e il titolo della sezione sarebbe monco.
+  // A heading broken by <br> stays on one line: otherwise its second part would end up in the text
+  // and the section heading would be cut short.
   service.addRule("singleLineHeadings", {
     filter: ["h1", "h2", "h3", "h4", "h5", "h6"],
     replacement: (content, node) => {
@@ -120,8 +120,8 @@ export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions): st
     replacement: (content) => content,
   });
 
-  // Regola aggiunta per ultima: turndown dà la precedenza alle regole aggiunte dopo, e le sue
-  // regole interne (immagini, link) vincerebbero su `remove()`.
+  // This rule is added last: turndown gives priority to rules added later, and its own rules
+  // (images, links) would win over `remove()`.
   service.addRule("noise", {
     filter: (node) => isNoise(node as unknown as DomElement, options),
     replacement: () => "",
@@ -130,7 +130,7 @@ export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions): st
   return tidy(service.turndown(html));
 }
 
-/** Righe vuote in eccesso, spazi a fine riga, titoli e voci di elenco rimasti senza testo. */
+/** Extra blank lines, trailing spaces, headings and list items left with no text. */
 export function tidy(markdown: string): string {
   return markdown
     .split("\n")

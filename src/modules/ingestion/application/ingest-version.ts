@@ -24,16 +24,16 @@ export interface IngestionDeps {
   db: Db;
   storage: FileStorage;
   embedder: EmbeddingProvider;
-  /** Trascrive i PDF in Markdown: ogni PDF passa dal modello. */
+  /** Transcribes PDFs to Markdown: every PDF goes through the model. */
   pdfReader: PdfReader;
-  /** Dove registrare trascrizioni e avvisi (il logger del worker). */
+  /** Where to log transcriptions and warnings (the worker's logger). */
   log?: {
     info: (details: object, message: string) => void;
     warn: (details: object, message: string) => void;
   };
 }
 
-/** Tetto di token per la trascrizione di un PDF: un menu di 12 pagine ne usa ~7.000. */
+/** Token cap for transcribing a PDF: a 12-page menu uses about 7,000. */
 const PDF_MAX_TOKENS = 32_000;
 
 export type IngestVersionResult =
@@ -44,10 +44,9 @@ export type IngestVersionResult =
 const shorten = (text: string) => (text.length > 2000 ? `${text.slice(0, 2000)}…` : text);
 
 /**
- * Un PDF in Markdown, letto dal modello. Un errore del modello si rilancia: il job ritenta e
- * all'ultimo tentativo la versione diventa `failed` (niente ripiego sul testo grezzo, che
- * abbinerebbe prezzi sbagliati ai piatti). I prezzi che non tornano col testo del PDF sono
- * solo un avviso.
+ * A PDF as Markdown, read by the model. A model error is rethrown: the job retries, and after the
+ * last attempt the version becomes `failed` (no fallback to the raw text, which would pair the
+ * wrong prices with the dishes). Prices that don't match the PDF's text only raise a warning.
  */
 async function transcribePdf(deps: IngestionDeps, url: string, body: Uint8Array): Promise<string> {
   const filename = decodeURIComponent(new URL(url).pathname.split("/").pop() || "documento.pdf");
@@ -78,15 +77,17 @@ async function transcribePdf(deps: IngestionDeps, url: string, body: Uint8Array)
 }
 
 /**
- * Elabora una versione scaricata e la rende interrogabile:
- * 1. estrae il testo (HTML o PDF), toglie il rumore e salva il Markdown accanto all'originale;
- * 2. lo divide in chunk per sezione, ciascuno con l'intestazione ristorante · pagina · sezione;
- * 3. calcola gli embedding (fuori da ogni transazione: è la parte lenta);
- * 4. in una transazione breve sostituisce chunk e vettori della versione;
- * 5. la versione diventa `ready` e poi `active`: da qui il RAG vede questa e non la precedente.
- * Idempotente per versionId: una versione già oltre `processing` non si rielabora.
- * Una pagina senza testo fallisce subito (ritentare non cambierebbe nulla); un errore
- * temporaneo (storage, database) si rilancia, e all'ultimo tentativo la versione diventa `failed`.
+ * Processes a downloaded version and makes it searchable:
+ * 1. extracts the text (HTML or PDF), removes the noise and saves the Markdown next to the
+ *    original;
+ * 2. splits it into one chunk per section, each with the header restaurant · page · section;
+ * 3. computes the embeddings (outside any transaction: this is the slow part);
+ * 4. replaces the version's chunks and vectors in one short transaction;
+ * 5. the version becomes `ready` and then `active`: from here the RAG sees this one and not the
+ *    previous one.
+ * Idempotent per versionId: a version already past `processing` is not processed again.
+ * A page with no text fails right away (retrying would change nothing). A temporary error (storage,
+ * database) is rethrown, and after the last attempt the version becomes `failed`.
  */
 export async function ingestVersion(
   deps: IngestionDeps,
@@ -131,7 +132,7 @@ export async function ingestVersion(
       return { outcome: "failed", reason };
     }
     const vectors = await deps.embedder.embedDocuments(pieces.map(embeddingTextOf));
-    // Un tentativo precedente può aver salvato una parte: si sostituisce tutto.
+    // An earlier attempt may have saved part of it: replace everything.
     await replaceChunks(deps.db, { version, indexId, pieces, vectors });
 
     await markReady(deps.db, versionId);

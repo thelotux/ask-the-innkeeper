@@ -3,9 +3,9 @@ import { and, eq } from "drizzle-orm";
 import { documents, documentVersions } from "../infra/schema";
 
 /**
- * Chiave del testo pulito di una versione (Markdown), accanto al file originale:
- * `<sourceId>/<versionId>.html` → `<sourceId>/<versionId>.md`. Lo scrive l'ingestion; la pulizia
- * delle versioni vecchie cancella entrambi i file.
+ * Key of a version's clean text (Markdown), next to the original file:
+ * `<sourceId>/<versionId>.html` → `<sourceId>/<versionId>.md`. Ingestion writes it; pruning old
+ * versions deletes both files.
  */
 export function cleanTextKeyOf(storageKey: string): string {
   return storageKey.replace(/\.[^./]+$/, "") + ".md";
@@ -21,7 +21,7 @@ export interface VersionToProcess {
   contentType: string;
 }
 
-/** Quello che serve all'ingestion per elaborare una versione, o `undefined` se non esiste. */
+/** What ingestion needs to process a version, or `undefined` if it doesn't exist. */
 export async function getVersionToProcess(
   db: Db,
   versionId: string,
@@ -43,7 +43,7 @@ export async function getVersionToProcess(
   return row;
 }
 
-/** Le versioni attive di un sito: quelle che la ricerca vede. */
+/** A site's active versions: the ones search can see. */
 export async function listActiveVersions(
   db: Db,
   sourceId: string,

@@ -1,10 +1,10 @@
-/** Parametri che identificano la campagna di provenienza, non la pagina: vanno tolti. */
+/** Parameters that identify the campaign a visit came from, not the page: remove them. */
 const TRACKING_PARAM = /^(utm_\w+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|_ga|_gl)$/i;
 
 /**
- * Forma canonica di un URL, così che lo stesso indirizzo scritto in modi diversi
- * (frammento, parametri di tracciamento, slash finale, ordine dei parametri) sia una sola pagina.
- * Restituisce `null` per URL non validi o non http(s) (mailto:, tel:, javascript:, …).
+ * Canonical form of a URL, so that the same address written in different ways (fragment, tracking
+ * parameters, trailing slash, parameter order) is a single page.
+ * Returns `null` for URLs that are invalid or not http(s) (mailto:, tel:, javascript:, …).
  */
 export function normalizeUrl(input: string, base?: string): string | null {
   let url: URL;
@@ -28,7 +28,7 @@ export function normalizeUrl(input: string, base?: string): string | null {
   return url.toString();
 }
 
-/** Il sito a cui appartiene un URL: l'host senza `www.`, così `www.x.it` e `x.it` coincidono. */
+/** The site a URL belongs to: the host without `www.`, so `www.x.it` and `x.it` match. */
 export function siteKey(url: string): string {
   return new URL(url).hostname.replace(/^www\./, "");
 }

@@ -1,3 +1,3 @@
--- pgvector per i vettori dei chunk. Nello schema `extensions`, come le altre estensioni di
--- Supabase: il tipo `vector` si risolve perché `extensions` è nel search_path.
+-- pgvector for the chunk vectors. In the `extensions` schema, like Supabase's other extensions:
+-- the `vector` type resolves because `extensions` is in the search_path.
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;

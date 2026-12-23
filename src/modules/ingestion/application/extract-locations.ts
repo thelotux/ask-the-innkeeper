@@ -57,7 +57,7 @@ export type ExtractLocationsResult =
   | {
       outcome: "done";
       locations: SourceLocation[];
-      /** Chunk attivi assegnati a una sede; gli altri valgono per tutto il ristorante. */
+      /** Active chunks assigned to a location; the others apply to the whole restaurant. */
       assignedChunks: number;
       totalChunks: number;
       usage?: LlmUsage;
@@ -73,7 +73,7 @@ type ActiveChunk = {
   isHome: boolean;
 };
 
-/** I chunk delle versioni attive del sito, home per prima, in ordine di pagina. */
+/** The chunks of the site's active versions, home page first, in page order. */
 async function activeChunksOf(db: Db, sourceId: string, rootUrl: string): Promise<ActiveChunk[]> {
   return db.execute<ActiveChunk>(sql`
     select c.id, c.document_id as "documentId", d.url, d.title, c.heading, c.content,
@@ -97,10 +97,10 @@ function pagesOf(rows: readonly ActiveChunk[]): SitePage[] {
 }
 
 /**
- * Ricava le sedi di un sito con il modello e assegna ogni chunk attivo alla sua sede.
- * Legge il testo già indicizzato (i chunk), non rifà il crawl. Sedi e assegnazioni si
- * sostituiscono in una transazione: la ricerca non vede mai uno stato a metà.
- * Un errore del modello si rilancia (il job ritenta); le sedi vecchie restano.
+ * Extracts a site's locations with the model and assigns each active chunk to its location.
+ * It reads the text already indexed (the chunks), it doesn't crawl again. Locations and assignments
+ * are replaced in one transaction: search never sees a half-finished state.
+ * A model error is rethrown (the job retries); the old locations stay.
  */
 export async function extractLocations(
   deps: ExtractLocationsDeps,
@@ -116,15 +116,15 @@ export async function extractLocations(
     messages: [
       { role: "user", content: locationExtractionInput(source.restaurantName, pagesOf(rows)) },
     ],
-    // Niente `temperature`: con l'output strutturato OpenRouter non trova fornitori che la
-    // accettino per Haiku 5.5 (HTTP 404, "Filter by Parameters").
-    // Conta anche il ragionamento; una catena ha molte sedi con sette giorni ciascuna.
+    // No `temperature`: with structured output OpenRouter finds no provider that accepts it for
+    // Haiku 5.5 (HTTP 404, "Filter by Parameters").
+    // Reasoning counts too; a chain has many locations with seven days each.
     maxTokens: 16_000,
     schema: extractionSchema,
     schemaName: "restaurant_locations",
   });
 
-  // Due sedi uguali (stesso comune e nome) sono un doppione del modello.
+  // Two identical locations (same town and name) are a duplicate from the model.
   const seen = new Set<string>();
   const named = value.locations.map((l) => withRestaurantName(source.restaurantName, l));
   const unique = named.filter((l) => {
@@ -153,7 +153,7 @@ export async function extractLocations(
       if (!locationId) continue;
       byLocation.set(locationId, [...(byLocation.get(locationId) ?? []), row.id]);
     }
-    // Le vecchie sedi sono state cancellate: i chunk sono già a null, si assegnano le nuove.
+    // The old locations have been deleted: the chunks are already null, assign the new ones.
     for (const [locationId, ids] of byLocation) {
       await tx.update(chunks).set({ locationId }).where(inArray(chunks.id, ids));
     }

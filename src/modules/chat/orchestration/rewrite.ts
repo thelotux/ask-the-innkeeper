@@ -16,10 +16,10 @@ export interface RewriteResult {
 }
 
 /**
- * La richiesta di ricerca per l'ultima domanda.
- * - Primo messaggio: la domanda così com'è, senza chiamare il modello.
- * - Riscrittura oltre il budget o fallita: la domanda più l'ultima domanda precedente
- *   dell'utente, così un follow-up ("e quanto costa?") porta con sé il soggetto.
+ * The search request for the latest question.
+ * - First message: the question as it is, without calling the model.
+ * - Rewrite over budget or failed: the question plus the user's previous question, so a follow-up
+ *   ("e quanto costa?") keeps its subject.
  */
 export async function buildSearchRequest(
   llm: LlmProvider,

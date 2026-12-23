@@ -28,7 +28,7 @@ describe("htmlToMarkdown", () => {
 
   test("tiene il contenuto con i titoli delle sezioni", () => {
     expect(markdown).toContain("# Il menù");
-    expect(markdown).toContain("## Antipasti"); // header dentro una section: è contenuto
+    expect(markdown).toContain("## Antipasti"); // header inside a section: it is content
     expect(markdown).toContain("Bruschetta **5,00 €**");
   });
 
@@ -87,7 +87,7 @@ describe("htmlToMarkdown", () => {
   });
 });
 
-/** Un PDF minimo con una riga di testo, con la tabella xref corretta. */
+/** A minimal PDF with one line of text and a correct xref table. */
 function tinyPdf(text: string): Uint8Array {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",

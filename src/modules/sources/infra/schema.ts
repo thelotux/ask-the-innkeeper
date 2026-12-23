@@ -22,7 +22,7 @@ export const crawlRunStatus = pgEnum("crawl_run_status", [
   "failed",
 ]);
 
-/** Un sito di un ristorante da monitorare. Il retrieval usa solo siti `active`. */
+/** A restaurant site to monitor. Retrieval only uses `active` sites. */
 export const sources = pgTable(
   "sources",
   {
@@ -30,8 +30,8 @@ export const sources = pgTable(
     restaurantName: text().notNull(),
     rootUrl: text().notNull().unique("sources_root_url_unique"),
     /**
-     * Il sito a cui appartiene `rootUrl`: l'host senza `www.` (come `siteKey` nel dominio).
-     * Calcolata dal database e unica: `x.it` e `https://www.x.it/` sono lo stesso sito.
+     * The site `rootUrl` belongs to: the host without `www.` (like `siteKey` in the domain).
+     * Computed by the database and unique: `x.it` and `https://www.x.it/` are the same site.
      */
     siteKey: text()
       .notNull()
@@ -42,14 +42,14 @@ export const sources = pgTable(
     status: sourceStatus().notNull().default("active"),
     crawlIntervalHours: integer().notNull().default(168),
     /**
-     * Regole per sito, espressioni regolari sul percorso dell'URL (es. `^/eventi/`).
-     * `excludePatterns` si somma alle esclusioni di default (blog, archivi, …);
-     * `includePatterns` vince su qualsiasi esclusione, per riattivare una sezione utile.
+     * Per-site rules, regular expressions on the URL path (e.g. `^/eventi/`).
+     * `excludePatterns` adds to the default exclusions (blogs, archives, …);
+     * `includePatterns` wins over any exclusion, to re-enable a useful section.
      */
     excludePatterns: text().array().notNull().default(sql`'{}'::text[]`),
     includePatterns: text().array().notNull().default(sql`'{}'::text[]`),
     lastCrawledAt: timestamp({ withTimezone: true }),
-    /** Ultima estrazione delle sedi dal sito (vedi `source_locations`); null se mai fatta. */
+    /** Last extraction of the site's locations (see `source_locations`); null if never done. */
     locationsExtractedAt: timestamp({ withTimezone: true }),
     createdBy: uuid().references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -59,10 +59,10 @@ export const sources = pgTable(
 );
 
 /**
- * Una sede del ristorante (un locale fisico), ricavata da un modello leggendo il sito.
- * Un ristorante con una sola sede ne ha una; i chunk che parlano di una sede precisa
- * puntano a lei (`chunks.location_id`), gli altri valgono per tutto il ristorante.
- * Si rifanno tutte a ogni estrazione: gli id cambiano.
+ * A restaurant location (a physical venue), extracted by a model from the site.
+ * A restaurant with a single venue has one; chunks about a specific location point to it
+ * (`chunks.location_id`), the others apply to the whole restaurant.
+ * Every extraction rebuilds them all: the ids change.
  */
 export const sourceLocations = pgTable(
   "source_locations",
@@ -71,25 +71,25 @@ export const sourceLocations = pgTable(
     sourceId: uuid()
       .notNull()
       .references(() => sources.id, { onDelete: "cascade" }),
-    /** Come la chiama il sito, es. "RIVA9 Teramo". */
+    /** What the site calls it, e.g. "RIVA9 Teramo". */
     name: text().notNull(),
-    /** Il comune, es. "Teramo": è quello che le domande nominano ("dove mangio a …"). */
+    /** The town, e.g. "Teramo": it is what questions mention ("dove mangio a …"). */
     city: text().notNull(),
     address: text(),
-    /** Altri nomi della sede sul sito oltre alla città, es. "Stella Polare". */
+    /** Other names of the location on the site besides the city, e.g. "Stella Polare". */
     aliases: text().array().notNull().default(sql`'{}'::text[]`),
-    /** Tipi di cucina, dal principale: "pesce", "pizza", "abruzzese". */
+    /** Cuisine types, main one first: "pesce", "pizza", "abruzzese". */
     cuisine: text().array().notNull().default(sql`'{}'::text[]`),
-    /** Orari giorno per giorno; null se il sito non dice niente su nessun giorno. */
+    /** Opening hours day by day; null if the site says nothing about any day. */
     openingHours: jsonb().$type<OpeningHours>(),
-    /** Quello che gli orari per giorno non dicono: contraddizioni tra pagine, stagioni, eccezioni. */
+    /** What the daily hours don't say: contradictions between pages, seasons, exceptions. */
     hoursNote: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("source_locations_source_id_idx").on(t.sourceId)],
 );
 
-/** Una singola scansione di un sito: serve per osservabilità e debug. */
+/** A single crawl of a site: used for observability and debugging. */
 export const crawlRuns = pgTable(
   "crawl_runs",
   {
@@ -108,8 +108,8 @@ export const crawlRuns = pgTable(
   },
   (t) => [
     index("crawl_runs_source_id_idx").on(t.sourceId, t.createdAt),
-    // Al massimo un crawl in coda o in corso per sito: due crawl in parallelo sullo stesso
-    // sito raddoppierebbero le richieste e si contenderebbero le stesse pagine.
+    // At most one crawl queued or running per site: two parallel crawls of the same site would
+    // double the requests and compete for the same pages.
     uniqueIndex("crawl_runs_one_open_per_source")
       .on(t.sourceId)
       .where(sql`${t.status} in ('queued', 'running')`),

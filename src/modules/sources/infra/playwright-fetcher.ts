@@ -4,28 +4,30 @@ import type { FetchedPage, PageFetcher } from "../application/ports";
 
 export interface PlaywrightFetcherOptions {
   userAgent: string;
-  /** Tempo massimo per caricare una pagina. */
+  /** Maximum time to load a page. */
   navigationTimeoutMs?: number;
-  /** Attesa extra perché il JavaScript finisca di riempire la pagina (es. menu caricati via API). */
+  /**
+   * Extra wait for the JavaScript to finish filling the page (e.g. menus loaded through an API).
+   */
   settleTimeoutMs?: number;
-  /** Tempo massimo per una pagina in tutto, dall'apertura alla lettura del contenuto. */
+  /** Maximum total time for a page, from opening it to reading its content. */
   pageTimeoutMs?: number;
-  /** I file più grandi vengono scartati. */
+  /** Larger files are discarded. */
   maxBytes?: number;
 }
 
-/** Risorse che non servono a leggere il testo: bloccarle rende il caricamento molto più veloce. */
+/** Resources not needed to read the text: blocking them makes loading much faster. */
 const BLOCKED_RESOURCES = new Set(["image", "media", "font"]);
 
-/** Attesa massima per la chiusura del browser. */
+/** Maximum wait for the browser to close. */
 const CLOSE_TIMEOUT_MS = 10_000;
 
 const isPdfUrl = (url: string) => new URL(url).pathname.toLowerCase().endsWith(".pdf");
 
 /**
- * Scarica le pagine con un browser vero (Chromium headless), così anche i siti costruiti
- * in JavaScript (Wix, Squarespace, …) restituiscono il contenuto visibile.
- * I PDF si scaricano con `fetch`: Chromium headless non li apre come pagine.
+ * Downloads the pages with a real browser (headless Chromium), so that sites built in JavaScript
+ * (Wix, Squarespace, …) return their visible content too.
+ * PDFs are downloaded with `fetch`: headless Chromium doesn't open them as pages.
  */
 export async function createPlaywrightFetcher(
   options: PlaywrightFetcherOptions,
@@ -35,9 +37,9 @@ export async function createPlaywrightFetcher(
   const pageTimeoutMs = options.pageTimeoutMs ?? navigationTimeoutMs + settleTimeoutMs + 15_000;
   const maxBytes = options.maxBytes ?? 20_000_000;
 
-  // Playwright installa di default i suoi gestori di SIGINT/SIGTERM/SIGHUP, che chiudono il
-  // processo prima della nostra chiusura ordinata (e il worker non aspetta il crawl in corso).
-  // La chiusura la gestisce il processo; il browser si chiude con close().
+  // By default Playwright installs its own SIGINT/SIGTERM/SIGHUP handlers, which end the process
+  // before our orderly shutdown (and the worker doesn't wait for the running crawl).
+  // The process manages its own shutdown; the browser is closed with close().
   async function open(): Promise<{ browser: Browser; context: BrowserContext }> {
     const browser = await chromium.launch({
       handleSIGINT: false,
@@ -51,9 +53,9 @@ export async function createPlaywrightFetcher(
     return { browser, context };
   }
 
-  // Sotto Bun Playwright a volte perde una risposta del browser, e l'attesa (anche quella di
-  // close()) non finisce mai: il crawl resterebbe appeso occupando un posto del worker.
-  // Quindi ogni attesa ha un limite, e un browser che non risponde si sostituisce.
+  // On Bun, Playwright sometimes loses a browser response and the wait (including the one in
+  // close()) never ends: the crawl would hang and occupy a worker slot.
+  // So every wait has a limit, and a browser that doesn't respond is replaced.
   let current: { browser: Browser; context: BrowserContext } | undefined = await open();
   const discard = async () => {
     const old = current;
@@ -63,8 +65,8 @@ export async function createPlaywrightFetcher(
   };
 
   async function fetchBinary(url: string): Promise<FetchedPage> {
-    // `fetch` standard e non `context.request`: il client HTTP di Playwright sotto Bun non
-    // riesce a connettersi ai siti con un nome a dominio (ECONNREFUSED anche su example.com).
+    // Standard `fetch` and not `context.request`: on Bun, Playwright's HTTP client can't connect to
+    // sites with a domain name (ECONNREFUSED even on example.com).
     const response = await fetch(url, {
       headers: { "user-agent": options.userAgent, accept: "*/*" },
       redirect: "follow",
@@ -99,7 +101,7 @@ export async function createPlaywrightFetcher(
           timeout: navigationTimeoutMs,
         });
       } catch (error) {
-        // Un URL senza estensione può comunque essere un file da scaricare (spesso un PDF).
+        // A URL with no extension can still be a file to download (often a PDF).
         if (/Download is starting|net::ERR_ABORTED/.test((error as Error).message)) {
           return fetchBinary(url);
         }
@@ -110,11 +112,11 @@ export async function createPlaywrightFetcher(
       const contentType = response.headers()["content-type"] ?? "";
       if (!contentType.includes("html")) return fetchBinary(url);
 
-      // Aspetta che il JavaScript finisca, ma senza bloccarsi su siti che non smettono mai
-      // di fare richieste (analytics, chat): oltre il limite si prende quello che c'è.
+      // Waits for the JavaScript to finish, without getting stuck on sites that never stop making
+      // requests (analytics, chat): past the limit, take what is there.
       await page.waitForLoadState("networkidle", { timeout: settleTimeoutMs }).catch(() => {});
 
-      // Codice eseguito nel browser, passato come stringa: il progetto non include i tipi del DOM.
+      // Code run in the browser, passed as a string: the project doesn't include the DOM types.
       const [html, text, title, links] = await Promise.all([
         page.content(),
         page.evaluate("document.body ? document.body.innerText : ''") as Promise<string>,
@@ -128,8 +130,8 @@ export async function createPlaywrightFetcher(
         requestedUrl: url,
         finalUrl: page.url(),
         status: response.status(),
-        // Il browser ha già decodificato la pagina: la salviamo sempre in UTF-8,
-        // qualunque fosse la codifica originale.
+        // The browser has already decoded the page: always save it as UTF-8, whatever the original
+        // encoding was.
         contentType: "text/html; charset=utf-8",
         kind: "html",
         body: new TextEncoder().encode(html),
@@ -138,7 +140,7 @@ export async function createPlaywrightFetcher(
         links,
       };
     } finally {
-      // Senza attendere: una chiusura appesa non deve bloccare la pagina già letta.
+      // Not awaited: a hanging close must not block a page that has already been read.
       page.close().catch(() => {});
     }
   }
@@ -155,8 +157,9 @@ export async function createPlaywrightFetcher(
         "pagina",
       );
     } catch (error) {
-      // Limite scaduto con la pagina ancora in corso: il browser non risponde, se ne apre un altro.
-      // Il blocco è intermittente: si riprova una volta con il browser nuovo.
+      // Limit reached with the page still in progress: the browser isn't responding, so open
+      // another one.
+      // The hang is intermittent: retry once with the new browser.
       if (settled) throw error;
       await discard();
       if (attemptsLeft <= 0) throw error;
@@ -170,7 +173,7 @@ export async function createPlaywrightFetcher(
   };
 }
 
-/** Il corpo della risposta, o null se supera `maxBytes` (si smette di leggere subito). */
+/** The response body, or null if it exceeds `maxBytes` (reading stops right away). */
 async function readLimited(response: Response, maxBytes: number): Promise<Uint8Array | null> {
   const declared = Number(response.headers.get("content-length") ?? "0");
   if (declared > maxBytes) {

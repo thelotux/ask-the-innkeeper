@@ -82,7 +82,7 @@
 </footer>
 <script>
 "use strict";
-// Pagina di prova della chat (fino a M6): token admin nel localStorage, una conversazione alla volta.
+// Chat test page (until M6): admin token in localStorage, one conversation at a time.
 const $ = (id) => document.getElementById(id);
 const store = {
   get token() { return localStorage.getItem("chat.token") ?? ""; },
@@ -110,7 +110,7 @@ function escapeHtml(text) {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
-/** Markdown minimo (paragrafi, elenchi, grassetto). Il testo è escapato prima; i marker [n] delle risposte vecchie si tolgono. */
+/** Minimal Markdown (paragraphs, lists, bold). Text is escaped first; [n] markers in old answers are removed. */
 function renderAnswer(text) {
   const inline = (line) =>
     escapeHtml(line.replace(/\s?\[\d+(?:\s*,\s*\d+)*\]/g, ""))
@@ -158,7 +158,7 @@ function renderDiagnosis(state) {
   return parts.length ? `<details class="diag"><summary>Diagnosi</summary>${parts.join("")}</details>` : "";
 }
 
-/** Le pagine da cui viene la risposta, scelte dal sistema: una per sezione, senza ripetizioni. */
+/** The pages the answer comes from, picked by the system: one per section, no repetitions. */
 function renderPages(state) {
   if (state.streaming || !state.citations.length) return "";
   const seen = new Set();
@@ -204,7 +204,7 @@ function showEmpty() {
   $("messages").innerHTML = '<div class="empty">Chiedi qualcosa sui ristoranti della guida.<br>Per esempio: «quali sono gli antipasti?», poi «e quanto costa l’agnello alla pastora?»</div>';
 }
 
-// --- Conversazione ---------------------------------------------------------------------------
+// --- Conversation ----------------------------------------------------------------------------
 
 async function loadConversation() {
   const id = store.conversation;
@@ -234,7 +234,7 @@ async function ensureConversation() {
   return store.conversation;
 }
 
-/** Legge lo stream SSE della risposta: eventi `start`, `sources`, `delta`, `done`. */
+/** Reads the SSE stream of the answer: `start`, `sources`, `delta`, `done` events. */
 async function* readEvents(response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
@@ -273,7 +273,7 @@ async function ask(question) {
     const id = await ensureConversation();
     let response = await api(`/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ question }), signal: controller.signal });
     if (response.status === 404) {
-      // La conversazione salvata non esiste più: se ne apre una nuova.
+      // The saved conversation no longer exists: open a new one.
       store.conversation = null;
       $("messages").innerHTML = "";
       const fresh = await ensureConversation();
@@ -309,7 +309,7 @@ async function ask(question) {
   }
 }
 
-// --- Eventi -----------------------------------------------------------------------------------
+// --- Events -----------------------------------------------------------------------------------
 
 $("save-token").addEventListener("click", () => {
   store.token = $("token").value.trim();

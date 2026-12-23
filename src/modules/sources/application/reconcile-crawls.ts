@@ -3,9 +3,12 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { crawlRuns } from "../infra/schema";
 import type { CrawlQueue } from "./ports";
 
-/** Un crawl dura al massimo una ventina di minuti: dopo un'ora in `running` è bloccato. */
+/** A crawl takes about twenty minutes at most: after an hour in `running` it is stuck. */
 export const STALE_RUNNING_MS = 60 * 60 * 1000;
-/** Un crawl in coda da più di 10 minuti si riaccoda: se il job c'è ancora, BullMQ lo ignora. */
+/**
+ * A crawl queued for more than 10 minutes is queued again: if the job is still there, BullMQ
+ * ignores it.
+ */
 export const STALE_QUEUED_MS = 10 * 60 * 1000;
 
 export interface ReconcileCrawlsDeps {
@@ -15,19 +18,19 @@ export interface ReconcileCrawlsDeps {
 }
 
 export interface ReconcileCrawlsResult {
-  /** Crawl rimasti `running` troppo a lungo (worker morto), chiusi come `failed`. */
+  /** Crawls left in `running` for too long (dead worker), closed as `failed`. */
   failed: string[];
-  /** Crawl `queued` da troppo tempo, rimessi in coda. */
+  /** Crawls in `queued` for too long, put back in the queue. */
   requeued: string[];
 }
 
 /**
- * Ripara gli stati che i job persi lasciano nel database:
- * - `running` da più di un'ora: il worker è morto e BullMQ ha rinunciato. Diventa `failed`;
- *   la riscansione lo riprende dopo 24 ore. Altrimenti il sito resterebbe bloccato per sempre
- *   (un solo crawl aperto per sito).
- * - `queued` da più di 10 minuti: il job potrebbe essere andato perso. Si riaccoda; se c'è
- *   ancora, il jobId evita il doppione.
+ * Repairs the states that lost jobs leave in the database:
+ * - `running` for more than an hour: the worker died and BullMQ gave up. It becomes `failed`, and
+ *   the periodic recrawl picks it up after 24 hours. Otherwise the site would be blocked forever
+ *   (only one open crawl per site).
+ * - `queued` for more than 10 minutes: the job may have been lost. It is queued again; if it is
+ *   still there, the jobId prevents a duplicate.
  */
 export async function reconcileCrawls(
   deps: ReconcileCrawlsDeps,

@@ -1,12 +1,12 @@
 /**
- * Confini del monolite modulare (Task 1, sezione 4 "Regole del codebase").
- * Si lancia con `bun run boundaries`; fallisce la CI se una regola è violata.
+ * Boundaries of the modular monolith (Task 1, section 4 "Codebase rules").
+ * Run with `bun run boundaries`; it fails if a rule is broken.
  */
 module.exports = {
   forbidden: [
     {
       name: "no-circular",
-      comment: "Nessuna dipendenza circolare.",
+      comment: "No circular dependencies.",
       severity: "error",
       from: { path: "^src/" },
       to: { circular: true },
@@ -14,9 +14,9 @@ module.exports = {
     {
       name: "module-public-api-only",
       comment:
-        "Un modulo importa da un altro modulo solo il suo index.ts (API pubblica). " +
-        "Eccezione: gli schemi Drizzle (infra/schema.ts) possono riferirsi agli schemi " +
-        "di altri moduli per dichiarare le foreign key.",
+        "A module may only import another module through its index.ts (public API). " +
+        "Exception: Drizzle schemas (infra/schema.ts) may reference the schemas " +
+        "of other modules to declare foreign keys.",
       severity: "error",
       from: { path: "^src/modules/([^/]+)/", pathNot: "^src/modules/[^/]+/infra/schema\\.ts$" },
       to: {
@@ -26,7 +26,7 @@ module.exports = {
     },
     {
       name: "schema-to-schema-only",
-      comment: "Uno schema Drizzle può importare da altri moduli solo i loro schemi.",
+      comment: "A Drizzle schema may only import the schemas of other modules.",
       severity: "error",
       from: { path: "^src/modules/([^/]+)/infra/schema\\.ts$" },
       to: {
@@ -36,14 +36,14 @@ module.exports = {
     },
     {
       name: "apps-use-module-index",
-      comment: "Gli entrypoint usano i moduli solo tramite index.ts.",
+      comment: "Entrypoints use the modules only through index.ts.",
       severity: "error",
       from: { path: "^src/apps/" },
       to: { path: "^src/modules/[^/]+/", pathNot: "^src/modules/[^/]+/index\\.ts$" },
     },
     {
       name: "platform-not-depends-on-modules",
-      comment: "platform/ è infrastruttura generica: non conosce i moduli.",
+      comment: "platform/ is generic infrastructure: it doesn't know the modules.",
       severity: "error",
       from: { path: "^src/platform/" },
       to: { path: "^src/(modules|apps)/" },

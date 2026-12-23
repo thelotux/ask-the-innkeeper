@@ -15,14 +15,14 @@ export interface BullBoardOptions {
 }
 
 /**
- * Dashboard delle code BullMQ (Bull Board) su /admin/queues, protetta da basic auth.
- * È un plugin Fastify: registrato con `app.register` vive in un contesto figlio, quindi
- * l'autenticazione vale solo per la dashboard, non per il resto dell'API.
+ * BullMQ queue dashboard (Bull Board) on /admin/queues, protected by basic auth.
+ * It is a Fastify plugin: registered with `app.register` it lives in a child context, so the
+ * authentication applies to the dashboard only, not to the rest of the API.
  */
 export const bullBoardPlugin: FastifyPluginAsync<BullBoardOptions> = async (scope, options) => {
   await scope.register(basicAuth, {
     validate: async (username, password) => {
-      // Si confrontano entrambi in ogni caso, per non rivelare quale dei due è sbagliato.
+      // Always compare both, so the response doesn't reveal which one is wrong.
       const userOk = safeEqual(username, options.username);
       const passwordOk = safeEqual(password, options.password);
       if (!userOk || !passwordOk) throw new Error("Credenziali non valide");

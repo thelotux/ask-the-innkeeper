@@ -1,4 +1,4 @@
-/** Il codice Postgres (SQLSTATE) di un errore, anche se Drizzle lo avvolge in un altro errore. */
+/** An error's Postgres code (SQLSTATE), even if Drizzle wraps it in another error. */
 export function pgErrorCode(error: unknown): string | undefined {
   let current: unknown = error;
   while (current instanceof Error) {
@@ -8,5 +8,5 @@ export function pgErrorCode(error: unknown): string | undefined {
   return undefined;
 }
 
-/** Violazione di un vincolo unico (23505). */
+/** Unique constraint violation (23505). */
 export const isUniqueViolation = (error: unknown) => pgErrorCode(error) === "23505";

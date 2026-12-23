@@ -3,11 +3,11 @@ import type { HttpGetText } from "../application/ports";
 export interface HttpClientOptions {
   userAgent: string;
   timeoutMs?: number;
-  /** Oltre questa dimensione il testo viene troncato (sitemap enormi). */
+  /** Text beyond this size is truncated (huge sitemaps). */
   maxChars?: number;
 }
 
-/** Client HTTP per robots.txt e sitemap: un GET con timeout e user-agent dichiarato. */
+/** HTTP client for robots.txt and sitemaps: a GET with a timeout and a declared user agent. */
 export function createHttpTextClient(options: HttpClientOptions): HttpGetText {
   const timeoutMs = options.timeoutMs ?? 10_000;
   const maxChars = options.maxChars ?? 5_000_000;

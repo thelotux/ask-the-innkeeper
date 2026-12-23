@@ -1,8 +1,10 @@
 /**
- * Ricava le sedi di un ristorante dal suo sito e le assegna ai chunk, subito (senza coda).
- * Il worker lo fa da solo a fine ingestion; questo serve per i siti già indicizzati e per provare.
+ * Extracts a restaurant's locations from its site and assigns them to the chunks right away (no
+ * queue).
+ * The worker does this on its own after ingestion; this is for sites already indexed and for
+ * testing.
  *
- * Uso: bun run extract-locations https://riva9.example/   (oppure --all)
+ * Usage: bun run extract-locations https://riva9.example/   (or --all)
  */
 import { extractLocations } from "@modules/ingestion";
 import { formatOpeningHours, normalizeUrl } from "@modules/sources";

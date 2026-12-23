@@ -1,9 +1,9 @@
 import { integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 /**
- * Richieste ripetute con lo stesso header `Idempotency-Key` (doppio click, retry del client):
- * la seconda riceve la risposta salvata della prima invece di rifare l'operazione.
- * `userId` non ha FK: platform/ non conosce le tabelle dei moduli.
+ * Repeated requests with the same `Idempotency-Key` header (double click, client retry): the second
+ * one gets the first one's saved response instead of repeating the operation.
+ * No route uses it yet. `userId` has no FK: platform/ doesn't know the modules' tables.
  */
 export const idempotencyKeys = pgTable(
   "idempotency_keys",

@@ -7,20 +7,21 @@ import {
 } from "@modules/sources";
 
 /**
- * Prompt della chat, versionati nel repository. Ogni messaggio registra id e versione del
- * prompt usato: cambiare il testo vuol dire alzare la versione, così le risposte restano
- * confrontabili nel tempo (valutazione in M7).
+ * Chat prompts, versioned in the repository. Each message records the id and version of the prompt
+ * used: changing the text means raising the version, so answers stay comparable over time
+ * (evaluation, M7).
+ * The prompts are in Italian because the guide answers in Italian.
  */
 
 export interface PromptExcerpt {
   restaurantName: string;
-  /** La sede di cui parla l'estratto; null se vale per tutto il ristorante. */
+  /** The location the excerpt is about; null if it applies to the whole restaurant. */
   locationName: string | null;
   contextHeader: string;
   content: string;
 }
 
-/** La scheda di una sede: i dati che servono per confrontare più ristoranti. */
+/** A location's card: the data needed to compare several restaurants. */
 export interface PromptLocation {
   restaurantName: string;
   name: string;
@@ -31,7 +32,7 @@ export interface PromptLocation {
   hoursNote: string | null;
 }
 
-/** La frase con cui il modello dice che l'informazione non c'è: la risposta allora non ha fonti. */
+/** The sentence the model uses when the information is missing: the answer then has no sources. */
 export const NOT_FOUND_PHRASE = "Non trovo questa informazione";
 
 export const ANSWER_PROMPT = {
@@ -87,7 +88,7 @@ const hoursText = (hours: OpeningHours | null, asked: AskedTime | null) => {
   return asked ? `${asked.day} ${formatDayHours(hours[asked.day])}` : formatOpeningHours(hours);
 };
 
-/** Le schede; divise per chi è aperto se la domanda chiede un momento preciso. */
+/** The cards, grouped by who is open if the question asks about a specific time. */
 function cardsText(
   locations: readonly PromptLocation[],
   asked: AskedTime | null,
@@ -99,9 +100,9 @@ function cardsText(
   if (!asked) return `Schede dei ristoranti, dai loro siti:\n${list(locations)}\n\n`;
   const group = (state: ReturnType<typeof openAt>) =>
     list(locations.filter((l) => openAt(l.openingHours, asked) === state));
-  // I chiusi servono se non c'è altro da dire: se sono tanti, il modello li confonde con gli altri.
-  // Con un tipo di cucina sono pochi, e i loro testi arrivano comunque: senza l'elenco il modello
-  // dovrebbe ricavare da lì che sono chiusi.
+  // Closed places matter when there is nothing else to say: when there are many, the model mixes
+  // them up with the others. With a cuisine type there are few, and their excerpts are included
+  // anyway: without the list the model would have to work out from those that they are closed.
   const showClosed =
     byCuisine ||
     new Set(locations.map((l) => l.restaurantName)).size === 1 ||
@@ -110,7 +111,10 @@ function cardsText(
   return `Schede dei ristoranti, dai loro siti, divise per: ${asked.label}.\n\nAperti:\n${group("open")}\n\nDa verificare:\n${group("unknown")}\n\n${closed}`;
 }
 
-/** Il messaggio con le schede, gli estratti trovati e la domanda, per il modello che risponde. Niente numeri né URL. */
+/**
+ * The message with the cards, the excerpts found and the question, for the answering model. No
+ * numbers and no URLs.
+ */
 export function answerUserMessage(
   question: string,
   excerpts: readonly PromptExcerpt[],
@@ -118,7 +122,7 @@ export function answerUserMessage(
   now: Date,
   asked: AskedTime | null = null,
   byCuisine = false,
-  /** La domanda riscritta per capirsi da sola ("e Taverna 12?" → "Che orari fa Taverna 12?"). */
+  /** The question rewritten to stand on its own ("e Taverna 12?" → "Che orari fa Taverna 12?"). */
   meaning?: string,
 ): string {
   const blocks = excerpts.map(
@@ -132,7 +136,7 @@ export function answerUserMessage(
   return `Adesso: ${NOW_FORMAT.format(now)}\n\n${cardsText(locations, asked, byCuisine)}${excerptsText}\n\nDomanda: ${question}${meaning && meaning !== question ? `\n(nella conversazione vuol dire: ${meaning})` : ""}`;
 }
 
-/** Lo storico per la riscrittura, come testo. */
+/** The history as text, for the rewriting step. */
 export function rewriteUserMessage(
   history: readonly { role: "user" | "assistant"; content: string }[],
   question: string,

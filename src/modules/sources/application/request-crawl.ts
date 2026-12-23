@@ -15,7 +15,7 @@ export interface RequestCrawlDeps {
 
 export interface RequestCrawlResult {
   crawlRunId: string;
-  /** `false` se c'era già un crawl in coda o in corso: si restituisce quello. */
+  /** `false` if a crawl was already queued or running: that one is returned. */
   created: boolean;
 }
 
@@ -29,9 +29,9 @@ async function findOpenRun(db: Db, sourceId: string) {
 }
 
 /**
- * Chiede un crawl di un sito: crea un CrawlRun `queued` e, dopo il commit, accoda il job.
- * Se c'è già un crawl in coda o in corso restituisce quello, senza crearne un secondo.
- * Se l'accodamento fallisce il CrawlRun resta `queued` e lo recupera la riconciliazione.
+ * Requests a crawl of a site: creates a `queued` CrawlRun and queues the job after the commit.
+ * If a crawl is already queued or running it returns that one, without creating a second.
+ * If enqueueing fails the CrawlRun stays `queued` and reconciliation recovers it.
  */
 export async function requestCrawl(
   deps: RequestCrawlDeps,
@@ -61,7 +61,7 @@ export async function requestCrawl(
       if (!run) throw new Error("crawl run non creato");
       result = { crawlRunId: run.id, created: true, status: "queued" };
     } catch (error) {
-      // Un'altra richiesta l'ha creato nello stesso istante: l'indice unico ne ammette uno solo.
+      // Another request created it at the same moment: the unique index allows only one.
       if (!isUniqueViolation(error)) throw error;
       const concurrent = await findOpenRun(db, sourceId);
       if (!concurrent) throw error;
@@ -73,8 +73,8 @@ export async function requestCrawl(
     }
   }
 
-  // Si accoda anche un crawl già `queued` esistente: se il suo job era andato perso torna in
-  // coda, se c'è ancora BullMQ scarta il doppione grazie al jobId.
+  // An existing `queued` crawl is enqueued too: if its job was lost it goes back in the queue, and
+  // if it is still there BullMQ drops the duplicate thanks to the jobId.
   if (result.status === "queued") {
     await deps.queue
       .enqueueCrawl({ crawlRunId: result.crawlRunId })

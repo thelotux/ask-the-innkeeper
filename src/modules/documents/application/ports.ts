@@ -1,7 +1,7 @@
 /**
- * L'evento che `documents` pubblica dopo aver salvato una versione nuova.
- * `documents` ne possiede il contratto ma non sa chi lo consuma: è `apps/worker`
- * a collegare il notificatore alla coda dell'ingestion.
+ * The event `documents` publishes after saving a new version.
+ * `documents` owns the contract but doesn't know who consumes it: `apps/worker` connects the
+ * notifier to the ingestion queue.
  */
 export interface DocumentVersionFetched {
   versionId: string;
@@ -13,7 +13,7 @@ export interface VersionNotifier {
   versionFetched(event: DocumentVersionFetched): Promise<void>;
 }
 
-/** Notificatore che non fa nulla: per script e test che non usano le code. */
+/** A notifier that does nothing: for scripts and tests that don't use the queues. */
 export const noopVersionNotifier: VersionNotifier = {
   async versionFetched() {},
 };

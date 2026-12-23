@@ -1,15 +1,15 @@
 import { z } from "zod";
 
-/** Chi calcola gli embedding. L'ingestion e il retrieval dipendono solo da questa interfaccia. */
+/** Computes the embeddings. Ingestion and retrieval depend only on this interface. */
 export interface EmbeddingProvider {
-  /** Chi serve il modello, es. "openrouter". */
+  /** Who serves the model, e.g. "openrouter". */
   readonly provider: string;
-  /** Il modello, es. "openai/text-embedding-3-small". */
+  /** The model, e.g. "openai/text-embedding-3-small". */
   readonly model: string;
   readonly dimension: number;
-  /** Vettori dei testi da indicizzare, nello stesso ordine. */
+  /** Vectors of the texts to index, in the same order. */
   embedDocuments(texts: readonly string[]): Promise<number[][]>;
-  /** Vettore della domanda di un utente. */
+  /** Vector of a user's question. */
   embedQuery(text: string): Promise<number[]>;
 }
 
@@ -19,21 +19,21 @@ const aiEnvSchema = z.object({
   EMBEDDING_MODEL: z.string().min(1).default("openai/text-embedding-3-small"),
   EMBEDDING_DIMENSION: z.coerce.number().int().positive().default(1536),
   RERANK_MODEL: z.string().min(1).default("cohere/rerank-5-pro"),
-  /** Modello che riscrive la domanda in una richiesta di ricerca (M5). */
+  /** Model that rewrites the question into a search request (M5). */
   REWRITE_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
-  /** Modello che risponde in chat (M5). */
+  /** Model that answers in the chat (M5). */
   ANSWER_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
-  /** Modello che trascrive i PDF (menu) in Markdown nell'ingestion. */
+  /** Model that transcribes PDFs (menus) to Markdown during ingestion. */
   PDF_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
-  /** Modello che ricava le sedi di un ristorante dal testo del sito. */
+  /** Model that extracts a restaurant's locations from the site's text. */
   LOCATION_MODEL: z.string().min(1).default("anthropic/claude-haiku-5.5"),
-  /** Modello che giudica le risposte in `eval:chat`: più capace di quello che risponde. */
+  /** Model that judges the answers in `eval:chat`: more capable than the answering one. */
   JUDGE_MODEL: z.string().min(1).default("anthropic/claude-sonnet-5.6"),
 });
 
 export type AiEnv = z.infer<typeof aiEnvSchema>;
 
-/** Configurazione di embedding e rerank; letta solo da chi li usa (worker, API, script). */
+/** Model configuration; read only by whoever uses it (worker, API, scripts). */
 export function loadAiEnv(source: Record<string, string | undefined> = process.env): AiEnv {
   const parsed = aiEnvSchema.safeParse(source);
   if (!parsed.success) {
@@ -47,7 +47,7 @@ const responseSchema = z.object({
   data: z.array(z.object({ index: z.number().int(), embedding: z.array(z.number()) })),
 });
 
-/** Testi per richiesta: abbastanza per una pagina intera, piccolo per non superare i limiti. */
+/** Texts per request: enough for a whole page, small enough to stay within the limits. */
 const BATCH_SIZE = 64;
 
 export interface OpenRouterEmbeddingsOptions {
@@ -60,12 +60,12 @@ export interface OpenRouterEmbeddingsOptions {
 }
 
 /**
- * Embedding via OpenRouter (API compatibile con OpenAI).
- * - `data_collection: "deny"`: solo fornitori che non conservano i dati né ci addestrano modelli.
- * - Niente fallback su altri fornitori: vettori di fornitori diversi potrebbero non essere
- *   confrontabili con quelli già salvati.
- * - text-embedding-3-small non distingue domanda e documento: lo stesso calcolo per entrambi.
- * Gli errori si rilanciano: i ritentativi li gestisce il job (BullMQ).
+ * Embeddings through OpenRouter (OpenAI-compatible API).
+ * - `data_collection: "deny"`: only providers that don't retain data or train models on it.
+ * - No fallback to other providers: vectors from different providers may not be comparable with the
+ *   ones already saved.
+ * - text-embedding-3-small doesn't distinguish questions from documents: same computation for both.
+ * Errors are rethrown: the job (BullMQ) handles retries.
  */
 export function createOpenRouterEmbeddings(
   options: OpenRouterEmbeddingsOptions,

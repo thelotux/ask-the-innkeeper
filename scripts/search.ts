@@ -1,7 +1,7 @@
 /**
- * Prova la ricerca da riga di comando e mostra da dove arriva ogni risultato.
+ * Tries the search from the command line and shows where each result comes from.
  *
- * Uso: bun run search "che vini avete?" [--strategy dense|sparse|hybrid|hybrid-rerank] [--top 10]
+ * Usage: bun run search "che vini avete?" [--strategy dense|sparse|hybrid|hybrid-rerank] [--top 10]
  */
 import {
   questionScope,
@@ -34,7 +34,7 @@ const ai = loadAiEnv();
 const database = createDatabase({ url: loadEnv().DATABASE_URL, maxConnections: 1 });
 const common = { apiKey: ai.OPENROUTER_API_KEY, baseUrl: ai.OPENROUTER_BASE_URL };
 try {
-  // Come in chat: se la domanda nomina una città o una sede nota, si cerca solo lì.
+  // Same as the chat: if the question names a known city or location, only search there.
   const {
     locations: places,
     searchIn,

@@ -8,7 +8,7 @@ export interface SourceProfile {
   rootUrl: string;
 }
 
-/** Nome e URL radice di un sito: servono all'ingestion per l'intestazione dei chunk. */
+/** A site's name and root URL: ingestion needs them for the chunk headers. */
 export async function getSourceProfile(
   db: Db,
   sourceId: string,

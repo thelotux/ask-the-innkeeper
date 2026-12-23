@@ -1,16 +1,16 @@
 /**
- * Valutazione del retrieval: fa passare un set di domande con la risposta attesa e confronta
- * le strategie di ricerca. Usa il database e le chiavi del `.env` (chiamate vere a OpenRouter).
+ * Evaluates retrieval: runs a set of questions with known answers and compares the search
+ * strategies. Uses the database and the keys in `.env` (real calls to OpenRouter).
  *
- * Uso: bun run eval:retrieval [file del set] [--details]
+ * Usage: bun run eval:retrieval [set file] [--details]
  *
- * Le metriche si calcolano su quello che andrebbe all'LLM (con hybrid-rerank, dopo il taglio).
- * Per strategia, sulle domande con risposta:
- * - @1, @3, @10: in che percentuale di domande un risultato giusto è tra i primi 1, 3, 10;
- * - MRR: media di 1 / posizione del primo risultato giusto (0 se manca): premia chi lo mette in alto;
- * - chunk all'LLM: quanti ne passano in media.
- * Sulle domande senza risposta (`expected` vuoto): in quante all'LLM non va nessun chunk.
- * Con --details: le posizioni domanda per domanda e il punteggio del migliore dopo il rerank.
+ * Metrics are computed on what would reach the LLM (for hybrid-rerank, after the cutoff).
+ * Per strategy, on the questions that have an answer:
+ * - @1, @3, @10: the share of questions with a correct result in the top 1, 3, 10;
+ * - MRR: mean of 1 / position of the first correct result (0 if missing); rewards ranking it high;
+ * - chunks to the LLM: how many get through on average.
+ * On the questions with no answer (empty `expected`): how many send no chunk to the LLM.
+ * With --details: positions question by question and the best score after reranking.
  */
 import { type SearchHit, type SearchStrategy, search } from "@modules/retrieval";
 import { createOpenRouterEmbeddings, loadAiEnv } from "@platform/ai/embeddings";
@@ -22,7 +22,7 @@ import { z } from "zod";
 
 const evalSetSchema = z.object({
   description: z.string().optional(),
-  /** Il sito a cui si riferiscono le domande, che non lo nominano: si cerca solo lì. */
+  /** The site the questions are about. They don't name it, so the search is limited to it. */
   rootUrl: z.url(),
   questions: z.array(
     z.object({
@@ -67,11 +67,11 @@ const deps = {
 
 interface Row {
   strategy: SearchStrategy;
-  /** Per ogni domanda con risposta: posizione del primo risultato giusto, o null. */
+  /** For each question with an answer: position of the first correct result, or null. */
   ranks: (number | null)[];
-  /** Per ogni domanda: quanti chunk andrebbero all'LLM. */
+  /** For each question: how many chunks would reach the LLM. */
   sent: number[];
-  /** Per ogni domanda: punteggio del migliore dopo il rerank (null senza rerank). */
+  /** For each question: best score after reranking (null without reranking). */
   bestScore: (number | null)[];
   totalMs: number[];
 }

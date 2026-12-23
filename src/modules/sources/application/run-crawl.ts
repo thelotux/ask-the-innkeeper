@@ -10,9 +10,9 @@ import type { HttpGetText, PageFetcher } from "./ports";
 
 export interface RunCrawlDeps {
   db: Db;
-  /** Dipendenze di `documents` per salvare le pagine. */
+  /** The `documents` dependencies needed to save the pages. */
   documents: DocumentsDeps;
-  /** Un browser nuovo per ogni crawl: un crash di Chromium non si trascina sui crawl successivi. */
+  /** A new browser for each crawl: a Chromium crash doesn't carry over to later crawls. */
   createFetcher(): Promise<PageFetcher>;
   httpGet: HttpGetText;
   userAgentToken: string;
@@ -32,16 +32,16 @@ export type RunCrawlResult =
       report: CrawlReport;
     };
 
-/** Codici con cui il server dice che una pagina non esiste più (e non che è irraggiungibile). */
+/** Status codes that mean a page no longer exists (and not that it is unreachable). */
 const GONE = new Set([404, 410]);
 
 const shorten = (text: string) => (text.length > 2000 ? `${text.slice(0, 2000)}…` : text);
 
 /**
- * Esegue un crawl richiesto con `requestCrawl`: scansiona il sito e salva ogni pagina con
- * `documents.registerVersion`; a crawl completo nasconde le pagine sparite.
- * È idempotente: un crawl già concluso non si riesegue. Se lancia un errore il CrawlRun torna
- * `queued` (verrà ritentato) oppure, all'ultimo tentativo, diventa `failed`.
+ * Runs a crawl requested with `requestCrawl`: crawls the site and saves each page with
+ * `documents.registerVersion`; when the crawl is complete it hides the pages that are gone.
+ * Idempotent: a finished crawl is not run again. If it throws, the CrawlRun goes back to `queued`
+ * (it will be retried) or, on the last attempt, becomes `failed`.
  */
 export async function runCrawl(
   deps: RunCrawlDeps,
@@ -64,13 +64,13 @@ export async function runCrawl(
     .limit(1);
 
   if (!run) return { outcome: "skipped", reason: "crawl inesistente" };
-  // Un job doppione (o ripreso dopo la fine) non rifà il lavoro.
+  // A duplicate job (or one resumed after the end) doesn't redo the work.
   if (run.status === "completed" || run.status === "failed") {
     return { outcome: "skipped", reason: `crawl già ${run.status}` };
   }
 
-  // Ogni aggiornamento vale solo se il crawl è ancora aperto: se nel frattempo la
-  // riconciliazione l'ha chiuso come bloccato, questo job non lo riapre.
+  // Every update only applies if the crawl is still open: if reconciliation has closed it as stuck
+  // in the meantime, this job doesn't reopen it.
   const isOpen = and(
     eq(crawlRuns.id, crawlRunId),
     inArray(crawlRuns.status, ["queued", "running"]),
@@ -133,7 +133,7 @@ export async function runCrawl(
       return { outcome: "failed", reason };
     }
 
-    // Nemmeno una pagina scaricata: il sito non è stato letto, si ritenta come un fallimento.
+    // Not a single page downloaded: the site was not read, so retry as after a failure.
     if (report.pageUrls.length === 0 && report.failures.length > 0) {
       const reason = `nessuna pagina scaricata: ${report.failures
         .map((f) => `${f.url} (${f.reason})`)
@@ -142,9 +142,9 @@ export async function runCrawl(
       return { outcome: "failed", reason };
     }
 
-    // Le pagine sparite si cercano solo se il crawl ha visto tutto il sito e ha trovato
-    // qualcosa. Una pagina non scaricata per un errore temporaneo (timeout, 5xx) non è sparita:
-    // si considera "vista"; solo 404 e 410 dicono che non c'è più.
+    // Look for missing pages only if the crawl saw the whole site and found something. A page not
+    // downloaded because of a temporary error (timeout, 5xx) is not gone: it counts as "seen"; only
+    // 404 and 410 say it no longer exists.
     let pagesRemoved = 0;
     if (!report.truncated && report.pageUrls.length > 0) {
       const stillThere = report.failures

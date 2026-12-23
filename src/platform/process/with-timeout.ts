@@ -1,7 +1,7 @@
 /**
- * Esegue un'operazione con un limite di tempo. Serve perché alcune dipendenze, invece di
- * fallire, restano in attesa (es. ioredis con Redis irraggiungibile).
- * Nota: allo scadere l'operazione non viene annullata, si smette solo di aspettarla.
+ * Runs an operation with a time limit. Needed because some dependencies hang instead of failing
+ * (e.g. ioredis with Redis unreachable).
+ * Note: when time runs out the operation is not cancelled, we just stop waiting for it.
  */
 export async function withTimeout<T>(
   operation: () => Promise<T>,

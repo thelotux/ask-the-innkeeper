@@ -3,19 +3,19 @@ import { and, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { documents } from "../infra/schema";
 
 /**
- * Segna come sparite le pagine di un sito che il crawl non ha più trovato: il retrieval
- * smette di usarle. I contenuti restano, e la pagina torna visibile se ricompare.
+ * Marks a site's pages that the crawl no longer found as gone: retrieval stops using them. The
+ * content stays, and the page becomes visible again if it comes back.
  *
- * Va chiamata **solo dopo un crawl completo e non troncato dal limite di pagine**:
- * altrimenti una pagina semplicemente non visitata verrebbe scambiata per una rimossa.
- * Restituisce il numero di pagine segnate.
+ * Call it **only after a crawl that completed and was not truncated by the page limit**: otherwise
+ * a page that was simply not visited would be mistaken for a removed one.
+ * Returns the number of pages marked.
  */
 export async function markMissingPages(
   db: Db,
   input: { sourceId: string; seenUrls: readonly string[] },
 ): Promise<number> {
-  // Un crawl che non trova nessuna pagina è quasi sempre un errore (sito giù, blocco),
-  // non un sito vuoto: non si cancella tutto.
+  // A crawl that finds no pages is almost always an error (site down, blocked), not an empty site:
+  // don't delete everything.
   if (input.seenUrls.length === 0) return 0;
 
   const removed = await db

@@ -1,6 +1,4 @@
-/**
- * POST /sources sul database locale vero, con una coda finta che registra i job.
- */
+/** POST /sources on the real local database, with a fake queue that records the jobs. */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { crawlRuns, sources } from "@modules/sources/infra/schema";
 import { loadEnv } from "@platform/config/env";
@@ -24,7 +22,7 @@ const app = buildApi({
   },
 });
 
-/** Ogni test usa un dominio suo, per non scontrarsi con i dati di sviluppo. */
+/** Each test uses its own domain, so it doesn't clash with the development data. */
 const domain = () => `test-${crypto.randomUUID().slice(0, 8)}.example`;
 const created: string[] = [];
 

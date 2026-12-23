@@ -1,7 +1,7 @@
 /**
- * API pubblica del modulo ingestion: dal file scaricato al testo pronto per la ricerca.
- * Pulizia in Markdown, chunk per sezione, embedding, attivazione della versione.
- * Gli altri moduli e le app importano solo da qui.
+ * Public API of the ingestion module: from the downloaded file to text ready for search.
+ * Cleaning to Markdown, one chunk per section, embeddings, version activation.
+ * Other modules and the apps import only from here.
  */
 
 export { EmbeddingIndexMismatchError, resolveActiveIndex } from "./application/embedding-index";

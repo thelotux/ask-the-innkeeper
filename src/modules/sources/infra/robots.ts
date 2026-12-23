@@ -6,9 +6,9 @@ function disallowAll(reason: string): RobotsPolicy {
 }
 
 /**
- * Legge robots.txt di un'origine (es. https://www.ristorante.it), secondo RFC 9309:
- * - 4xx (file assente): tutto permesso;
- * - 5xx o errore di rete: tutto vietato, perché non sappiamo cosa il sito ci consente.
+ * Reads an origin's robots.txt (e.g. https://www.ristorante.it), following RFC 9309:
+ * - 4xx (no file): everything is allowed;
+ * - 5xx or a network error: everything is disallowed, because we don't know what the site permits.
  */
 export async function loadRobotsPolicy(
   origin: string,
@@ -30,7 +30,7 @@ export async function loadRobotsPolicy(
   const robot = robotsParser(robotsUrl, response.body);
   const crawlDelay = robot.getCrawlDelay(userAgentToken);
   return {
-    // `undefined` significa "URL di un'altra origine": qui chiediamo sempre per la stessa.
+    // `undefined` means "URL from another origin": here we always ask about the same one.
     isAllowed: (url) => robot.isAllowed(url, userAgentToken) ?? true,
     crawlDelayMs: crawlDelay === undefined ? null : crawlDelay * 1000,
     sitemaps: robot.getSitemaps(),

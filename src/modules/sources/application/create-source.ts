@@ -8,7 +8,7 @@ import type { CrawlQueue } from "./ports";
 
 export class InvalidSourceError extends Error {}
 
-/** Il sito c'è già (anche scritto diversamente, es. con o senza `www.`). */
+/** The site is already there (even if written differently, e.g. with or without `www.`). */
 export class SourceAlreadyExistsError extends Error {
   constructor(readonly sourceId: string) {
     super(`Il sito esiste già (${sourceId})`);
@@ -45,15 +45,15 @@ async function findBySiteKey(db: Db, key: string) {
 }
 
 /**
- * Aggiunge un sito e ne chiede il primo crawl: una transazione salva il sito e il CrawlRun
- * `queued`, dopo il commit si accoda il job. Se l'accodamento fallisce il CrawlRun resta
- * `queued` e lo recupera la riconciliazione.
+ * Adds a site and requests its first crawl: one transaction saves the site and the `queued`
+ * CrawlRun, and the job is queued after the commit. If enqueueing fails the CrawlRun stays `queued`
+ * and reconciliation recovers it.
  */
 export async function createSource(
   deps: CreateSourceDeps,
   input: CreateSourceInput,
 ): Promise<CreateSourceResult> {
-  // Un dominio scritto senza schema (`trattoria.it`) si intende in https.
+  // A domain written without a scheme (`trattoria.it`) is taken as https.
   const raw = input.rootUrl.trim();
   const rootUrl = normalizeUrl(/^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
   if (!rootUrl) throw new InvalidSourceError("rootUrl deve essere un URL http o https");
@@ -68,7 +68,7 @@ export async function createSource(
     throw new InvalidSourceError((error as Error).message);
   }
 
-  // Controllo veloce per il caso comune; il vincolo unico copre le richieste simultanee.
+  // Quick check for the common case; the unique constraint covers simultaneous requests.
   const key = siteKey(rootUrl);
   const existing = await findBySiteKey(deps.db, key);
   if (existing) throw new SourceAlreadyExistsError(existing.id);

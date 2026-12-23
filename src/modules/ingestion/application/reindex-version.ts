@@ -13,12 +13,12 @@ export type ReindexVersionResult =
       outcome: "changed";
       chunksBefore: number;
       chunksAfter: number;
-      /** Righe di testo comparse e sparite, per controllare l'effetto di una modifica. */
+      /** Lines of text added and removed, to check the effect of a change. */
       added: string[];
       removed: string[];
     };
 
-/** Righe di `a` che non sono in `b`, contando le ripetizioni. */
+/** Lines of `a` that are not in `b`, counting repetitions. */
 function linesMissingFrom(a: string[], b: string[]): string[] {
   const left = new Map<string, number>();
   for (const line of b) left.set(line, (left.get(line) ?? 0) + 1);
@@ -33,12 +33,12 @@ const linesOf = (rows: { content: string }[]) =>
   rows.flatMap((row) => row.content.split("\n").map((line) => line.trim())).filter(Boolean);
 
 /**
- * Rifà testo pulito, chunk e vettori di una versione già attiva, dal file originale salvato:
- * serve quando cambiano le regole di pulizia o di divisione, perché una pagina non modificata
- * non viene mai più elaborata. La versione resta attiva e i chunk si sostituiscono in una sola
- * transazione: la chat vede i vecchi o i nuovi, mai una pagina vuota.
- * I PDF non si trascrivono di nuovo (costa, e il risultato può cambiare): si ridivide la
- * trascrizione salvata.
+ * Rebuilds the clean text, chunks and vectors of an active version from the saved original file.
+ * Needed when the cleaning or chunking rules change, because an unchanged page is never processed
+ * again. The version stays active and the chunks are replaced in a single transaction: the chat
+ * sees the old ones or the new ones, never an empty page.
+ * PDFs are not transcribed again (it costs money and the result can change): the saved
+ * transcription is split again.
  */
 export async function reindexVersion(
   deps: Pick<IngestionDeps, "db" | "storage" | "embedder">,
@@ -59,7 +59,7 @@ export async function reindexVersion(
     restaurantName: source.restaurantName,
     pageTitle: version.title,
   });
-  // Meglio i chunk di prima che una pagina senza testo.
+  // Better the previous chunks than a page with no text.
   if (pieces.length === 0) return { outcome: "skipped", reason: "nessun testo da indicizzare" };
 
   const before = await deps.db

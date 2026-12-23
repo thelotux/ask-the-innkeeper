@@ -1,14 +1,14 @@
 /**
- * Divisione del Markdown di una pagina in chunk che seguono le sezioni.
+ * Splits a page's Markdown into chunks that follow its sections.
  *
- * - Una sezione inizia a un titolo di livello 1–3 (`#`, `##`, `###`): sul menu sono le portate.
- *   Il percorso dei titoli ("Il menù › Antipasti") diventa l'intestazione del chunk.
- * - I titoli più piccoli (`####`…) restano dentro la sezione, attaccati ai paragrafi che li
- *   seguono: un piatto non si separa mai dal suo prezzo.
- * - Una sezione oltre `maxTokens` si divide tra un blocco e l'altro, senza sovrapposizione;
- *   ogni pezzo tiene lo stesso titolo.
- * - Una sezione troppo corta (sotto `minTokens`) si unisce alla successiva, così non nascono
- *   chunk come "01" o "Chieti · Dal 1950" da soli.
+ * - A section starts at a level 1–3 heading (`#`, `##`, `###`): on a menu these are the courses.
+ *   The heading path ("Il menù › Antipasti") becomes the chunk's heading.
+ * - Smaller headings (`####`…) stay inside the section, attached to the paragraphs that follow
+ *   them: a dish is never separated from its price.
+ * - A section over `maxTokens` is split between blocks, with no overlap; every piece keeps the same
+ *   heading.
+ * - A section that is too short (under `minTokens`) is merged into the next one, so chunks such as
+ *   "01" or "Chieti · Dal 1950" don't stand alone.
  */
 
 export interface ChunkOptions {
@@ -20,15 +20,15 @@ export const DEFAULT_CHUNK_OPTIONS: ChunkOptions = { maxTokens: 400, minTokens: 
 
 export interface MarkdownChunk {
   ordinal: number;
-  /** Percorso dei titoli, es. "Il menù › Antipasti"; null prima del primo titolo. */
+  /** Heading path, e.g. "Il menù › Antipasti"; null before the first heading. */
   heading: string | null;
   content: string;
   tokenCount: number;
 }
 
 /**
- * Stima dei token dai caratteri (circa 4 per token in italiano). Il tokenizer del modello
- * di embedding non esiste in JavaScript; per decidere dove dividere basta una stima.
+ * Estimates tokens from characters (about 4 per token in Italian). The embedding model's tokenizer
+ * doesn't exist in JavaScript, and an estimate is enough to decide where to split.
  */
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
@@ -36,7 +36,7 @@ export function estimateTokens(text: string): number {
 
 interface Section {
   path: string[];
-  /** Blocchi: un paragrafo, oppure un titolo piccolo con i suoi paragrafi. */
+  /** Blocks: a paragraph, or a small heading with its paragraphs. */
   blocks: string[];
 }
 
@@ -45,11 +45,11 @@ const MINOR_HEADING = /^#{4,6}\s+/;
 
 function parseSections(markdown: string): Section[] {
   const sections: Section[] = [];
-  // Titolo corrente per livello (1–3): un titolo azzera quelli dei livelli sotto di lui.
+  // Current heading per level (1–3): a heading clears those of the levels below it.
   const byLevel: (string | undefined)[] = [];
   let current: Section = { path: [], blocks: [] };
   let paragraph: string[] = [];
-  let unit: string[] | null = null; // titolo piccolo + i suoi paragrafi
+  let unit: string[] | null = null; // small heading + its paragraphs
 
   const flushParagraph = () => {
     if (paragraph.length === 0) return;
@@ -89,7 +89,7 @@ function parseSections(markdown: string): Section[] {
   return sections;
 }
 
-/** Divide un blocco troppo lungo per righe, e una riga troppo lunga per frasi. */
+/** Splits an overlong block by lines, and an overlong line by sentences. */
 function splitOversized(block: string, maxTokens: number): string[] {
   if (estimateTokens(block) <= maxTokens) return [block];
   const separators = [/\n\n/, /\n/, /(?<=[.!?])\s+/];
@@ -97,14 +97,14 @@ function splitOversized(block: string, maxTokens: number): string[] {
     const parts = block.split(separator).filter((part) => part.trim());
     if (parts.length > 1) return parts.flatMap((part) => splitOversized(part, maxTokens));
   }
-  // Una "frase" enorme senza punteggiatura: si taglia a misura.
+  // A huge "sentence" with no punctuation: cut it to size.
   const size = maxTokens * 4;
   const pieces: string[] = [];
   for (let i = 0; i < block.length; i += size) pieces.push(block.slice(i, i + size));
   return pieces;
 }
 
-/** Riempie i chunk con i blocchi in ordine, senza superare `maxTokens`. */
+/** Fills the chunks with the blocks in order, without exceeding `maxTokens`. */
 function pack(blocks: string[], maxTokens: number): string[] {
   const chunks: string[] = [];
   let current: string[] = [];
@@ -127,11 +127,11 @@ export function chunkMarkdown(
   markdown: string,
   options: ChunkOptions = DEFAULT_CHUNK_OPTIONS,
 ): MarkdownChunk[] {
-  // Una sezione corta si porta dietro nella successiva, con il suo titolo in grassetto come
-  // prima riga: il titolo della sezione unita ("Vini") resta cercabile. Anche quella che la
-  // riceve ripete il suo titolo, altrimenti le voci della prima sembrerebbero sue (un vino in
-  // cima agli antipasti). Se è corta l'ultima,
-  // si unisce alla precedente; se tutta la pagina è corta, tiene il titolo della prima sezione.
+  // A short section is carried into the next one, with its heading in bold as the first line, so
+  // the merged section's heading ("Vini") stays searchable. The section that receives it repeats
+  // its own heading too, otherwise the first section's items would look like its own (a wine on top
+  // of the starters). If the last section is the short one, it is merged into the previous one; if
+  // the whole page is short, it keeps the first section's heading.
   const withTitle = (section: Section): string[] => {
     const title = section.path.at(-1);
     return title ? [`**${title}**`, ...section.blocks] : section.blocks;
@@ -180,15 +180,15 @@ const normalize = (text: string) =>
     .toLowerCase()
     .replace(/[.:]+$/, "");
 
-/** Separatori tra il titolo della pagina e il nome del sito nel <title>. */
+/** Separators between the page title and the site name in <title>. */
 const TITLE_SEPARATOR = /\s+[|–—-]\s+/;
 
 /**
- * Il titolo della pagina senza il nome del sito: si tiene solo la parte prima del primo
- * separatore ("Il menù | Trattoria Del Pozzo" → "Il menù"). Se quella parte è il nome del
- * ristorante (homepage: "Trattoria Del Pozzo | slogan") non resta nessun titolo.
- * Limite: in un titolo come "Trattoria Del Pozzo | Menu" si perde "Menu"; di solito lo dice
- * già il titolo della sezione.
+ * The page title without the site name: only the part before the first separator is kept ("Il menù
+ * | Trattoria Del Pozzo" → "Il menù"). If that part is the restaurant's name (home page: "Trattoria
+ * Del Pozzo | slogan") no title is left.
+ * Limitation: a title like "Trattoria Del Pozzo | Menu" loses "Menu"; the section heading usually
+ * says it already.
  */
 export function shortPageTitle(pageTitle: string | null, restaurantName: string): string | null {
   const first = pageTitle?.split(TITLE_SEPARATOR)[0]?.trim();
@@ -197,9 +197,8 @@ export function shortPageTitle(pageTitle: string | null, restaurantName: string)
 }
 
 /**
- * Intestazione di contesto: ristorante · pagina · sezione. Il titolo della pagina si accorcia
- * (vedi shortPageTitle); se la sezione comincia con lo stesso titolo (spesso l'h1 ripete il
- * <title>) non lo si ripete.
+ * Context header: restaurant · page · section. The page title is shortened (see shortPageTitle); if
+ * the section starts with the same title (the h1 often repeats the <title>) it is not repeated.
  */
 export function contextHeaderOf(input: {
   restaurantName: string;

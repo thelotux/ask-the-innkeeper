@@ -8,7 +8,7 @@ export interface LlmMessage {
 export interface LlmUsage {
   promptTokens: number;
   completionTokens: number;
-  /** Costo riportato da OpenRouter, se presente. */
+  /** Cost reported by OpenRouter, if present. */
   cost?: number;
 }
 
@@ -21,21 +21,21 @@ export interface LlmRequest {
   maxTokens: number;
   temperature?: number;
   /**
-   * `false` spegne il ragionamento interno del modello. Haiku 5.5 via OpenRouter ragiona per
-   * default: i token di ragionamento contano in `maxTokens` e ritardano il primo token.
-   * `"low"` lo tiene breve; il testo del ragionamento non viene restituito.
+   * `false` turns off the model's internal reasoning. Haiku 5.5 on OpenRouter reasons by default:
+   * reasoning tokens count towards `maxTokens` and delay the first token.
+   * `"low"` keeps it short; the reasoning text is not returned.
    */
   reasoning?: false | "low";
-  /** Interrompe la richiesta (client disconnesso, budget scaduto). */
+  /** Aborts the request (client disconnected, budget expired). */
   signal?: AbortSignal;
 }
 
-/** Un modello di linguaggio. La chat dipende solo da questa interfaccia. */
+/** A language model. The chat depends only on this interface. */
 export interface LlmProvider {
   readonly model: string;
-  /** Risposta in streaming, un pezzo di testo alla volta. */
+  /** Streamed response, one piece of text at a time. */
   stream(request: LlmRequest): AsyncIterable<LlmStreamEvent>;
-  /** Risposta in JSON conforme allo schema, già validata. */
+  /** JSON response that follows the schema, already validated. */
   generateObject<T>(
     request: LlmRequest & { schema: z.ZodType<T>; schemaName: string },
   ): Promise<{ value: T; usage?: LlmUsage }>;
@@ -86,11 +86,11 @@ export interface OpenRouterLlmOptions {
 }
 
 /**
- * Chat completions via OpenRouter, con le stesse regole sui fornitori di embedding e rerank:
- * solo chi non conserva i dati. Il fallback tra fornitori dello stesso modello qui è ammesso
- * (la risposta di un altro fornitore è equivalente, i vettori no).
- * Annullare `signal` chiude la connessione: per i modelli Anthropic OpenRouter smette di
- * generare e di far pagare.
+ * Chat completions through OpenRouter, with the same provider rules as embeddings and reranking:
+ * only those that don't retain data. Fallback between providers of the same model is allowed here
+ * (another provider's response is equivalent, its vectors are not).
+ * Aborting `signal` closes the connection: for Anthropic models OpenRouter stops generating and
+ * charging.
  */
 export function createOpenRouterLlm(options: OpenRouterLlmOptions): LlmProvider {
   const doFetch = options.fetch ?? fetch;
@@ -167,7 +167,7 @@ export function createOpenRouterLlm(options: OpenRouterLlmOptions): LlmProvider 
   };
 }
 
-/** I campi `data:` di uno stream SSE; righe vuote e commenti (`: ...`) si ignorano. */
+/** The `data:` fields of an SSE stream; blank lines and comments (`: ...`) are ignored. */
 export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let buffer = "";

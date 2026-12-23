@@ -1,8 +1,8 @@
 /**
- * Chiede il crawl di un sito da riga di comando: lo aggiunge come `POST /sources` se non c'è,
- * altrimenti accoda un nuovo crawl. Il worker (`bun run dev:worker`) lo esegue.
+ * Requests a crawl from the command line: adds the site like `POST /sources` if it is new,
+ * otherwise queues another crawl. The worker (`bun run dev:worker`) runs it.
  *
- * Uso: bun run request-crawl <url> [nome del ristorante]
+ * Usage: bun run request-crawl <url> [restaurant name]
  */
 import {
   createSource,

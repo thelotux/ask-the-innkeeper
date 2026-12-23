@@ -2,9 +2,9 @@ import type { LlmProvider, LlmUsage } from "@platform/ai/llm";
 import { z } from "zod";
 
 /**
- * Il giudice: un modello che confronta la risposta con il materiale dato a chi l'ha scritta.
- * Vede errori che un elenco di parole non coglie (frasi che si contraddicono, dati attribuiti
- * alla sede sbagliata). Non valuta se manca qualcosa: di quello si occupano i controlli.
+ * The judge: a model that compares the answer with the material given to the model that wrote it.
+ * It catches errors a word list can't (sentences that contradict each other, facts attributed to
+ * the wrong location). It doesn't check for missing content: the code checks do that.
  */
 export const JUDGE_PROMPT = {
   id: "chat-judge",
@@ -41,8 +41,8 @@ export type JudgeProblem = z.infer<typeof verdictSchema>["problems"][number];
 const squash = (text: string) => text.replace(/[*_\s]+/g, " ").trim();
 
 /**
- * `material` è l'ultimo messaggio dato al modello che ha risposto (schede, testi e domanda).
- * Una segnalazione che cita parole assenti dalla risposta si scarta: è un errore del giudice.
+ * `material` is the last message given to the answering model (cards, excerpts and question).
+ * A report that quotes words missing from the answer is discarded: it is the judge's mistake.
  */
 export async function judgeAnswer(
   llm: LlmProvider,
@@ -59,7 +59,7 @@ export async function judgeAnswer(
   const { value, usage } = await llm.generateObject({
     system: JUDGE_PROMPT.system,
     messages: [{ role: "user", content }],
-    // Comprende il ragionamento.
+    // Includes the reasoning.
     maxTokens: 6_000,
     schema: verdictSchema,
     schemaName: "verdict",

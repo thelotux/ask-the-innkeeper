@@ -4,7 +4,7 @@ import { safeEqual } from "./safe-equal";
 
 export type Role = "admin" | "user";
 
-/** Chi sta facendo la richiesta. `userId` è null per il token admin temporaneo. */
+/** Who is making the request. `userId` is null for the temporary admin token. */
 export interface RequestContext {
   userId: string | null;
   role: Role;
@@ -12,22 +12,22 @@ export interface RequestContext {
 
 declare module "fastify" {
   interface FastifyRequest {
-    /** null se la richiesta non è autenticata. */
+    /** null if the request is not authenticated. */
     auth: RequestContext | null;
   }
 }
 
 export interface AuthOptions {
   /**
-   * Token admin temporaneo, finché non c'è il login vero (M6): chi manda
-   * `Authorization: Bearer <token>` è admin. Senza token nessuno è admin.
+   * Temporary admin token, until there is a real login (M6): whoever sends `Authorization: Bearer
+   * <token>` is an admin. Without a token nobody is.
    */
   adminToken?: string;
 }
 
 /**
- * Risolve il RequestContext di ogni richiesta. Le rotte controllano solo il ruolo
- * (`requireRole`), quindi in M6 cambia solo questo hook.
+ * Resolves the RequestContext of every request. Routes only check the role (`requireRole`), so in
+ * M6 only this hook changes.
  */
 export const authPlugin = fp<AuthOptions>(async (app: FastifyInstance, options) => {
   app.decorateRequest("auth", null);
@@ -40,7 +40,7 @@ export const authPlugin = fp<AuthOptions>(async (app: FastifyInstance, options) 
   });
 });
 
-/** preHandler: 401 se non autenticato, 403 se il ruolo non basta. */
+/** preHandler: 401 if not authenticated, 403 if the role is not enough. */
 export function requireRole(role: Role) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     if (!request.auth) {

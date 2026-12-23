@@ -7,10 +7,10 @@ import { EMBEDDING_DIMENSION, embeddingIndexes } from "../infra/schema";
 export class EmbeddingIndexMismatchError extends Error {}
 
 /**
- * L'indice in cui scrivere i vettori: quello `active`, che deve essere del modello configurato.
- * Al primo avvio non c'è: si crea già attivo (non c'è nulla da sostituire).
- * Se l'indice attivo è di un altro modello si ferma: cambiare modello vuol dire costruire un
- * indice nuovo accanto al vecchio e poi scambiarli (re-indicizzazione), non mescolare vettori.
+ * The index to write vectors to: the `active` one, which must belong to the configured model.
+ * On first run there is none: it is created already active (there is nothing to replace).
+ * If the active index belongs to another model it stops: changing model means building a new index
+ * next to the old one and then swapping them (re-indexing), not mixing vectors.
  */
 export async function resolveActiveIndex(db: Db, embedder: EmbeddingProvider): Promise<string> {
   if (embedder.dimension !== EMBEDDING_DIMENSION) {
@@ -34,7 +34,7 @@ export async function resolveActiveIndex(db: Db, embedder: EmbeddingProvider): P
         activatedAt: sql`now()`,
       });
     } catch (error) {
-      // Un altro job l'ha creato nello stesso istante.
+      // Another job created it at the same moment.
       if (!isUniqueViolation(error)) throw error;
     }
     active = await findActive();

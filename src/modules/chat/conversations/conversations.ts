@@ -25,7 +25,9 @@ export async function createConversation(
   return row;
 }
 
-/** La conversazione, se esiste, non è eliminata e appartiene all'utente (null = admin, fino a M6). */
+/**
+ * The conversation, if it exists, is not deleted and belongs to the user (null = admin, until M6).
+ */
 async function findConversation(db: Db, conversationId: string, userId: string | null) {
   const [row] = await db
     .select({ id: conversations.id, title: conversations.title })
@@ -51,7 +53,7 @@ export interface ConversationView {
     content: string;
     status: "streaming" | "completed" | "interrupted" | "failed";
     createdAt: Date;
-    /** Diagnosi della risposta: richiesta di ricerca e tempi (null per le domande). */
+    /** Answer diagnostics: search request and timings (null for questions). */
     searchRequest: SearchRequest | null;
     timings: MessageTimings | null;
     citations: { marker: number; url: string; heading: string | null; available: boolean }[];
@@ -101,14 +103,14 @@ export async function getConversation(
           marker: c.marker,
           url: c.url,
           heading: c.heading,
-          // Il chunk non c'è più (pagina cambiata o eliminata): la citazione resta, segnalata.
+          // The chunk is gone (page changed or deleted): the citation stays, marked as such.
           available: c.chunkId !== null,
         })),
     })),
   };
 }
 
-/** Gli ultimi messaggi completati (domande e risposte), dal più vecchio, per lo storico. */
+/** The last completed messages (questions and answers), oldest first, for the history. */
 export async function recentHistory(
   db: Db,
   conversationId: string,
@@ -120,8 +122,8 @@ export async function recentHistory(
     .where(eq(messages.conversationId, conversationId))
     .orderBy(desc(messages.seq))
     .limit(limit * 2);
-  // Le risposte non completate (interrotte, fallite) e le domande rimaste senza risposta
-  // non entrano nello storico: confonderebbero la riscrittura e il modello.
+  // Incomplete answers (interrupted, failed) and questions left without an answer stay out of the
+  // history: they would confuse the rewriting step and the model.
   const usable = rows
     .reverse()
     .filter((r) => r.role === "user" || r.status === "completed")
@@ -133,8 +135,8 @@ export async function recentHistory(
 }
 
 /**
- * Registra la domanda e la risposta vuota in `streaming`, con numeri di sequenza consecutivi.
- * Il lock sulla riga della conversazione serializza due domande inviate insieme.
+ * Records the question and the empty answer in `streaming`, with consecutive sequence numbers.
+ * The lock on the conversation row serialises two questions sent at the same time.
  */
 export async function startExchange(
   db: Db,
@@ -185,7 +187,7 @@ export async function startExchange(
       .update(conversations)
       .set({
         updatedAt: sql`now()`,
-        // Il titolo è la prima domanda, accorciata.
+        // The title is the first question, shortened.
         ...(seq === 0 ? { title: input.question.slice(0, 80) } : {}),
       })
       .where(eq(conversations.id, input.conversationId));
@@ -220,9 +222,9 @@ export interface FinishMessageInput {
 }
 
 /**
- * Chiude la risposta: testo, stato, dati di diagnosi e citazioni in una transazione.
- * Agisce solo su un messaggio ancora `streaming`: se la riconciliazione l'ha già chiuso
- * come fallito, non lo si riscrive.
+ * Closes the answer: text, status, diagnostics and citations in one transaction.
+ * It only acts on a message still in `streaming`: if reconciliation has already closed it as
+ * failed, it is not overwritten.
  */
 export async function finishMessage(
   db: Db,
@@ -254,7 +256,7 @@ export async function finishMessage(
   });
 }
 
-/** Ripara i messaggi rimasti `streaming` per un crash del server: diventano `failed`. */
+/** Repairs messages left in `streaming` by a server crash: they become `failed`. */
 export const STALE_STREAMING_MS = 5 * 60_000;
 
 export async function failStaleStreamingMessages(db: Db): Promise<number> {

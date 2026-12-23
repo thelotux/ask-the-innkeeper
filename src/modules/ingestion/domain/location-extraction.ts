@@ -1,6 +1,6 @@
 /**
- * Il prompt con cui un modello ricava le sedi di un ristorante dal testo del suo sito.
- * Versionato come gli altri prompt: cambiare il testo vuol dire alzare la versione.
+ * The prompt a model uses to extract a restaurant's locations from its site's text.
+ * Versioned like the other prompts: changing the text means raising the version.
  */
 export const LOCATION_EXTRACTION_PROMPT = {
   id: "location-extraction",
@@ -31,9 +31,9 @@ Regole:
 } as const;
 
 /**
- * Rete di sicurezza sui nomi. Il modello a volte chiama una sede solo "Pescara" o "Stella
- * Polare": si aggiunge il nome del ristorante, e il nome che non è il comune resta tra gli
- * alias, che servono ad assegnare le pagine alla sede.
+ * Safety net for names. The model sometimes calls a location just "Pescara" or "Stella Polare": the
+ * restaurant's name is added, and a name that isn't the town stays among the aliases, which are
+ * used to assign pages to the location.
  */
 export function withRestaurantName<T extends { name: string; city: string; aliases: string[] }>(
   restaurantName: string,
@@ -59,8 +59,8 @@ export function withRestaurantName<T extends { name: string; city: string; alias
 }
 
 /**
- * "Pesce" vale solo come cucina principale: il modello lo aggiunge in coda anche a trattorie con
- * qualche piatto di pesce, e la chat le proporrebbe a chi cerca un ristorante di pesce.
+ * "Pesce" (seafood) only counts as the main cuisine: the model also appends it to trattorias with a
+ * few fish dishes, and the chat would suggest them to people looking for a seafood restaurant.
  */
 export function cleanCuisine(cuisine: readonly string[]): string[] {
   return cuisine.filter((type, i) => i === 0 || !/pesce|mare/i.test(type));
@@ -72,7 +72,10 @@ export interface SitePage {
   text: string;
 }
 
-/** Caratteri di testo per pagina e in totale: le sedi stanno in home, contatti e titoli. */
+/**
+ * Characters of text per page and in total: locations are found in the home page, contacts and
+ * headings.
+ */
 export const LOCATION_INPUT_LIMITS = {
   perPage: 2500,
   total: 60_000,
@@ -80,14 +83,14 @@ export const LOCATION_INPUT_LIMITS = {
   headings: 6_000,
 } as const;
 
-// Confini scritti a mano: per `\b` la "ì" non è una lettera, e "lunedì" non si troverebbe.
+// Hand-written boundaries: `\b` doesn't treat "ì" as a letter, so "lunedì" would not match.
 const HOURS_WORDS =
   /(?<!\p{L})(orari[oa]?|apert[oiea]|apertura|chius[oiea]|chiusura|luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica|lun|mar|mer|gio|ven|sab|dom|monday|sunday|closed)(?!\p{L})/iu;
 const HOURS_VALUE = /\d{1,2}[:.]\d{2}|\d{1,2} ?[-–/] ?\d{1,2}|chius|apert|closed/i;
 
 /**
- * I passaggi che parlano di orari, da tutte le pagine e senza ripetizioni. Stanno spesso a piè
- * di pagina, dove il taglio per pagina non arriva, e identici in ogni pagina.
+ * The passages about opening hours, from all pages and without repetitions. They are often at the
+ * bottom of the page, beyond the per-page cut, and identical on every page.
  */
 export function hoursPassages(pages: readonly SitePage[], limit: number): string {
   const seen = new Set<string>();
@@ -98,13 +101,13 @@ export function hoursPassages(pages: readonly SitePage[], limit: number): string
     const wanted = new Set<number>();
     lines.forEach((line, i) => {
       if (!HOURS_WORDS.test(line)) return;
-      // Giorno e ore stanno a volte su righe diverse: si guarda anche intorno.
+      // Day and hours are sometimes on different lines: look at the surrounding lines too.
       const around = lines.slice(Math.max(0, i - 2), i + 4);
       if (!HOURS_VALUE.test(around.join(" "))) return;
       for (let j = Math.max(0, i - 2); j < Math.min(lines.length, i + 4); j++) wanted.add(j);
     });
-    // Si confrontano i passaggi interi, non le righe: due giorni con le stesse ore hanno righe
-    // uguali, e toglierne una farebbe sparire l'orario di un giorno.
+    // Compare whole passages, not lines: two days with the same hours have identical lines, and
+    // dropping one would make a day's hours disappear.
     const blocks: string[][] = [];
     let previous = -2;
     for (const i of [...wanted].sort((a, b) => a - b)) {
@@ -124,8 +127,8 @@ export function hoursPassages(pages: readonly SitePage[], limit: number): string
 }
 
 /**
- * I titoli delle sezioni di ogni pagina. Ogni pagina si taglia dopo poche righe, e di un menu
- * lungo non si vedrebbero le portate in fondo (le pizze di una trattoria).
+ * The section headings of every page. Each page is cut after a few lines, so the last courses of a
+ * long menu (a trattoria's pizzas) would otherwise be missed.
  */
 export function pageHeadings(pages: readonly SitePage[], limit: number): string {
   let size = 0;
@@ -142,7 +145,10 @@ export function pageHeadings(pages: readonly SitePage[], limit: number): string 
   return lines.join("\n");
 }
 
-/** Il messaggio per il modello: i passaggi sugli orari, i titoli delle sezioni, la home per prima, poi le altre pagine, ciascuna troncata. */
+/**
+ * The message for the model: the passages on hours, the section headings, the home page first, then
+ * the other pages, each truncated.
+ */
 export function locationExtractionInput(
   restaurantName: string,
   pages: readonly SitePage[],

@@ -3,9 +3,8 @@ import type { Logger } from "../observability/logger";
 type Cleanup = () => Promise<void>;
 
 /**
- * Chiusura ordinata su SIGINT/SIGTERM: le risorse si chiudono nell'ordine inverso
- * a quello in cui sono state registrate (prima si smette di accettare lavoro,
- * poi si chiudono code e database).
+ * Orderly shutdown on SIGINT/SIGTERM: resources are closed in the reverse order of their
+ * registration (stop accepting work first, then close queues and database).
  */
 export function registerShutdown(logger: Logger, cleanups: Cleanup[]): void {
   let shuttingDown = false;

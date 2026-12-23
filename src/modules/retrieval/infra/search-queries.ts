@@ -3,19 +3,20 @@ import type { Db } from "@platform/db/client";
 import { type SQL, sql } from "drizzle-orm";
 
 /**
- * Le query del retrieval. `retrieval` non possiede tabelle: legge in SQL quelle dei chunk
- * (ingestion), delle pagine (documents) e dei siti (sources). I filtri stanno sempre dentro
- * la query, mai dopo: filtrare dopo i top-k farebbe perdere risultati.
+ * The retrieval queries. `retrieval` owns no tables: it reads in SQL those of the chunks
+ * (ingestion), pages (documents) and sites (sources). Filters are always inside the query, never
+ * after it: filtering after the top-k would lose results.
  *
- * Sempre applicati: chunk della versione attiva della pagina, pagina non eliminata,
- * sito attivo. Per i vettori anche: indice di embedding attivo.
- * Con delle sedi (la domanda nomina una città): solo i ristoranti che hanno una di quelle
- * sedi, e di questi i chunk di quelle sedi o senza sede (validi per tutto il ristorante).
+ * Always applied: chunk of the page's active version, page not deleted, site active. For vectors
+ * also: active embedding index.
+ * With locations (the question names a city): only the restaurants that have one of those
+ * locations, and of these the chunks of those locations or with no location (valid for the whole
+ * restaurant).
  */
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-/** `(id1, id2, …)` con un parametro per id. */
+/** `(id1, id2, …)` with one parameter per id. */
 const uuidList = (ids: readonly string[]): SQL =>
   sql`(${sql.join(
     ids.map((id) => sql`${id}::uuid`),
@@ -29,13 +30,13 @@ export interface ChunkFilter {
 
 export interface CandidateLimits {
   limit: number;
-  /** Al massimo tanti chunk per sito; `limit` allora non si applica (i siti sono pochi). */
+  /** At most this many chunks per site; `limit` then doesn't apply (there are few sites). */
   perSource?: number;
 }
 
 /**
- * Con `perSource` i più vicini si cercano in un gruppo più largo e poi si tengono i primi di
- * ogni sito: contare per sito su tutti i chunk impedirebbe di usare l'indice HNSW.
+ * With `perSource` the nearest chunks are searched in a wider pool and then each site's first ones
+ * are kept: counting per site over all chunks would prevent the use of the HNSW index.
  */
 const PER_SOURCE_POOL = 200;
 
@@ -57,7 +58,7 @@ function visibleChunk(filter: ChunkFilter): SQL {
     where true ${bySource} ${byLocation}`;
 }
 
-/** Modello dell'indice di embedding attivo, per controllare che la domanda usi lo stesso. */
+/** Model of the active embedding index, to check that the question uses the same one. */
 export async function activeEmbeddingModel(
   tx: Tx,
 ): Promise<{ provider: string; model: string } | undefined> {
@@ -67,14 +68,14 @@ export async function activeEmbeddingModel(
   return rows[0];
 }
 
-/** I chunk più vicini al vettore della domanda (distanza coseno), dal più vicino. */
+/** The chunks closest to the question's vector (cosine distance), nearest first. */
 export async function denseSearch(
   tx: Tx,
   input: { vector: readonly number[] } & CandidateLimits & ChunkFilter,
 ): Promise<string[]> {
-  // Con i filtri l'indice HNSW può trovare meno di `limit` righe: la scansione iterativa
-  // continua a cercare finché non le trova. In relaxed_order l'ordine può essere un po'
-  // impreciso, quindi si riordina per distanza fuori dalla sottoquery.
+  // With filters the HNSW index can find fewer than `limit` rows: the iterative scan keeps
+  // searching until it finds them. In relaxed_order the order can be slightly off, so rows are
+  // sorted again by distance outside the subquery.
   await tx.execute(sql`set local hnsw.iterative_scan = relaxed_order`);
   await tx.execute(sql`set local hnsw.ef_search = 100`);
   const vector = JSON.stringify(input.vector);
@@ -97,10 +98,10 @@ export async function denseSearch(
 }
 
 /**
- * Ricerca testuale in italiano. Le parole della domanda sono in OR, non in AND: una domanda
- * in linguaggio naturale ("quanto costa la pizza fritta?") contiene parole che il testo non
- * ha ("costa"); ts_rank_cd premia comunque i chunk che ne contengono di più e più vicine.
- * Le parole vuote ("che", "la") le toglie il dizionario italiano.
+ * Italian full-text search. The question's words are joined with OR, not AND: a natural-language
+ * question ("quanto costa la pizza fritta?") contains words the text doesn't have ("costa");
+ * ts_rank_cd still rewards the chunks that contain more of them, closer together.
+ * The Italian dictionary removes the stop words ("che", "la").
  */
 export async function sparseSearch(
   tx: Tx,
@@ -130,7 +131,7 @@ export type ChunkDetails = {
   sourceId: string;
   restaurantName: string;
   url: string;
-  /** La sede del chunk (es. "RIVA9 Pescara"); null se vale per tutto il ristorante. */
+  /** The chunk's location (e.g. "RIVA9 Pescara"); null if it applies to the whole restaurant. */
   locationName: string | null;
   heading: string | null;
   contextHeader: string;
@@ -162,7 +163,7 @@ export type LocationRow = {
   hoursNote: string | null;
 };
 
-/** I nomi dei ristoranti attivi. */
+/** The names of the active restaurants. */
 export async function activeRestaurantNames(db: Db): Promise<string[]> {
   const rows = await db.execute<{ name: string }>(
     sql`select restaurant_name as name from sources where status = 'active'`,
@@ -170,7 +171,7 @@ export async function activeRestaurantNames(db: Db): Promise<string[]> {
   return rows.map((r) => r.name);
 }
 
-/** Le sedi dei siti attivi: sono poche (una manciata per ristorante), si leggono tutte. */
+/** The locations of the active sites: there are few (a handful per restaurant), so all are read. */
 export async function activeLocations(db: Db): Promise<LocationRow[]> {
   return db.execute<LocationRow>(sql`
     select l.id, l.source_id as "sourceId", s.restaurant_name as "restaurantName", l.name,

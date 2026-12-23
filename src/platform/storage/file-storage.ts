@@ -1,11 +1,11 @@
 import { StorageClient } from "@supabase/storage-js";
 import { z } from "zod";
 
-/** Archivio dei file originali (HTML, PDF). I moduli dipendono da questa interfaccia. */
+/** Storage for the original files (HTML, PDF). Modules depend on this interface. */
 export interface FileStorage {
   put(key: string, body: Uint8Array, contentType: string): Promise<void>;
   get(key: string): Promise<Uint8Array>;
-  /** Cancella più file; le chiavi inesistenti si ignorano. */
+  /** Deletes several files; missing keys are ignored. */
   remove(keys: readonly string[]): Promise<void>;
 }
 
@@ -18,8 +18,8 @@ const storageEnvSchema = z.object({
 export type StorageEnv = z.infer<typeof storageEnvSchema>;
 
 /**
- * Configurazione dello storage, separata da quella generale: la chiave segreta serve solo
- * ai processi che salvano file (il worker), non all'API.
+ * Storage configuration, separate from the general one: only the processes that save files (the
+ * worker) need the secret key, not the API.
  */
 export function loadStorageEnv(
   source: Record<string, string | undefined> = process.env,
@@ -32,12 +32,12 @@ export function loadStorageEnv(
   return parsed.data;
 }
 
-/** Quante chiavi cancellare per richiesta. */
+/** How many keys to delete per request. */
 const REMOVE_BATCH = 100;
 
 /**
- * Adapter per Supabase Storage. Usa la chiave segreta, quindi va usato solo lato server.
- * Il bucket è privato: i file non sono mai raggiungibili da un URL pubblico.
+ * Adapter for Supabase Storage. It uses the secret key, so use it on the server side only.
+ * The bucket is private: files are never reachable from a public URL.
  */
 export async function createSupabaseFileStorage(env: StorageEnv): Promise<FileStorage> {
   const client = new StorageClient(`${env.SUPABASE_URL}/storage/v1`, {
@@ -48,7 +48,7 @@ export async function createSupabaseFileStorage(env: StorageEnv): Promise<FileSt
   const existing = await client.getBucket(env.STORAGE_BUCKET);
   if (existing.error) {
     const created = await client.createBucket(env.STORAGE_BUCKET, { public: false });
-    // Un altro processo può averlo creato nel frattempo: si ricontrolla prima di fallire.
+    // Another process may have created it in the meantime: check again before failing.
     if (created.error && (await client.getBucket(env.STORAGE_BUCKET)).error) {
       throw new Error(`Bucket "${env.STORAGE_BUCKET}" non disponibile: ${created.error.message}`);
     }
@@ -59,7 +59,7 @@ export async function createSupabaseFileStorage(env: StorageEnv): Promise<FileSt
   const bucket = client.from(env.STORAGE_BUCKET);
   return {
     async put(key, body, contentType) {
-      // upsert: un nuovo tentativo dopo un errore può riscrivere lo stesso file senza fallire.
+      // upsert: a new attempt after an error can rewrite the same file without failing.
       const { error } = await bucket.upload(key, body, { contentType, upsert: true });
       if (error) throw new Error(`Upload di ${key} fallito: ${error.message}`);
     },

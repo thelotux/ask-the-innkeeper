@@ -3,23 +3,23 @@ import { and, eq, lt, or, sql } from "drizzle-orm";
 import { documentVersions } from "../infra/schema";
 import type { VersionNotifier } from "./ports";
 
-/** Una versione `fetched` da più di 10 minuti si rimette in coda per l'ingestion. */
+/** A version in `fetched` for more than 10 minutes is queued for ingestion again. */
 export const STALE_FETCHED_MS = 10 * 60 * 1000;
 /**
- * Una versione `processing` creata da più di 30 minuti: l'ingestion dura secondi (minuti con
- * gli embedding), quindi il job è andato perso o BullMQ ha rinunciato. Si rimette in coda;
- * `startProcessing` accetta di ripartire da `processing`.
+ * A version in `processing` created more than 30 minutes ago: ingestion takes seconds (minutes with
+ * embeddings), so the job was lost or BullMQ gave up. It is queued again; `startProcessing` accepts
+ * restarting from `processing`.
  */
 export const STALE_PROCESSING_MS = 30 * 60 * 1000;
 
-/** Versioni per giro: le altre le prende il giro successivo. */
+/** Versions per round: the next round picks up the rest. */
 const BATCH = 500;
 
 /**
- * Rinotifica le versioni rimaste `fetched` (la notifica dopo il commit può essersi persa:
- * Redis giù, crash) o bloccate in `processing` (job perso a metà). Se il job di ingestion c'è
- * ancora, il jobId evita il doppione.
- * Restituisce gli id delle versioni rinotificate.
+ * Notifies again the versions left in `fetched` (the notification after the commit may have been
+ * lost: Redis down, a crash) or stuck in `processing` (job lost halfway). If the ingestion job is
+ * still there, the jobId prevents a duplicate.
+ * Returns the ids of the versions notified.
  */
 export async function renotifyStaleVersions(
   deps: {

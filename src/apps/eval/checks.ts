@@ -1,23 +1,23 @@
 import { z } from "zod";
 
 /**
- * Controlli sulle risposte della chat che non hanno bisogno di un modello: cosa deve comparire
- * e cosa no. Un termine può essere:
- * - un testo: parole intere, senza distinguere maiuscole e accenti; con `*` in fondo vale
- *   anche come inizio di parola ("chius*");
- * - un prezzo, "€9" o "€6,50": trova anche "9,00 €" e "6.5";
- * - un telefono, "tel:0871000137": conta solo la sequenza di cifre.
+ * Checks on the chat answers that don't need a model: what must appear and what must not. A term
+ * can be:
+ * - text: whole words, ignoring case and accents; with a trailing `*` it also matches the start of
+ *   a word ("chius*");
+ * - a price, "€9" or "€6,50": also matches "9,00 €" and "6.5";
+ * - a phone number, "tel:0871000137": only the sequence of digits counts.
  */
 const termSchema = z.string().min(1);
 
 export const chatCaseSchema = z.object({
   id: z.string().min(1),
   category: z.enum(["fatti", "orari", "elenchi", "confronti", "conversazioni", "senza risposta"]),
-  /** Le domande di una conversazione, in ordine; si valuta la risposta all'ultima. */
+  /** The questions of a conversation, in order; the answer to the last one is evaluated. */
   turns: z.array(z.string().min(1)).min(1),
-  /** Devono comparire tutti; un elenco vuol dire "almeno uno di questi". */
+  /** All of these must appear; a list means "at least one of these". */
   all: z.array(z.union([termSchema, z.array(termSchema).min(1)])).min(1),
-  /** Non devono comparire. */
+  /** None of these may appear. */
   none: z.array(termSchema).default([]),
 });
 export type ChatCase = z.infer<typeof chatCaseSchema>;
@@ -54,7 +54,7 @@ export function mentions(answer: string, term: string): boolean {
   );
 }
 
-/** Cosa non va in una risposta; vuoto se passa. */
+/** What is wrong with an answer; empty if it passes. */
 export function checkAnswer(answer: string, expected: Pick<ChatCase, "all" | "none">): string[] {
   const missing = expected.all
     .map((term) => (Array.isArray(term) ? term : [term]))

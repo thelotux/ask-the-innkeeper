@@ -1,111 +1,111 @@
 # M1 · Task 2 — Database design
 
-Stato: **aggiornato a quello che è costruito** (M1–M5 completate, M7 iniziata, M6 rimandata)
-Aggiornato: 2026-12-23
+Status: **up to date with what is built** (M1–M5 complete, M7 started, M6 postponed)
+Updated: 2026-12-23
 
-Entità, attributi chiave, relazioni e vincoli. Lo schema esatto è negli `infra/schema.ts` dei moduli e nelle migrazioni in `drizzle/`.
-La proprietà delle tabelle segue il [Task 1](01-backend-architecture.md): ogni modulo scrive solo sulle proprie.
-Non c'è multi-tenancy: c'è un'unica guida ai ristoranti.
+Entities, key attributes, relationships and constraints. The exact schema is in the modules' `infra/schema.ts` files and in the migrations in `drizzle/`.
+Table ownership follows [Task 1](01-backend-architecture.md): each module writes only to its own.
+There is no multi-tenancy: there is a single restaurant guide.
 
-## 1. Diagramma
+## 1. Diagram
 
 ```mermaid
 erDiagram
-    USER ||--o{ CONVERSATION : avvia
-    USER ||--o{ SOURCE : "aggiunge (admin)"
+    USER ||--o{ CONVERSATION : starts
+    USER ||--o{ SOURCE : "adds (admin)"
 
-    SOURCE ||--o{ CRAWL_RUN : "è scansionato da"
-    SOURCE ||--o{ DOCUMENT : "contiene pagine"
-    SOURCE ||--o{ SOURCE_LOCATION : "ha sedi"
-    SOURCE_LOCATION |o--o{ CHUNK : "riguarda"
-    DOCUMENT ||--o{ DOCUMENT_VERSION : "ha versioni"
-    DOCUMENT |o--o| DOCUMENT_VERSION : "versione attiva"
-    CRAWL_RUN ||--o{ DOCUMENT_VERSION : "ha prodotto"
+    SOURCE ||--o{ CRAWL_RUN : "is crawled by"
+    SOURCE ||--o{ DOCUMENT : "contains pages"
+    SOURCE ||--o{ SOURCE_LOCATION : "has locations"
+    SOURCE_LOCATION |o--o{ CHUNK : "is the subject of"
+    DOCUMENT ||--o{ DOCUMENT_VERSION : "has versions"
+    DOCUMENT |o--o| DOCUMENT_VERSION : "active version"
+    CRAWL_RUN ||--o{ DOCUMENT_VERSION : "produced"
 
-    DOCUMENT_VERSION ||--o{ CHUNK : "è divisa in"
-    CHUNK ||--o{ CHUNK_EMBEDDING : "ha vettori"
-    EMBEDDING_INDEX ||--o{ CHUNK_EMBEDDING : contiene
+    DOCUMENT_VERSION ||--o{ CHUNK : "is split into"
+    CHUNK ||--o{ CHUNK_EMBEDDING : "has vectors"
+    EMBEDDING_INDEX ||--o{ CHUNK_EMBEDDING : contains
 
-    CONVERSATION ||--o{ MESSAGE : contiene
-    MESSAGE ||--o{ MESSAGE_CITATION : cita
-    CHUNK |o--o{ MESSAGE_CITATION : "citato da"
+    CONVERSATION ||--o{ MESSAGE : contains
+    MESSAGE ||--o{ MESSAGE_CITATION : cites
+    CHUNK |o--o{ MESSAGE_CITATION : "cited by"
 ```
 
-## 2. Entità
+## 2. Entities
 
 ### `identity`
 
-| Entità | Attributi chiave | Note |
+| Entity | Key attributes | Notes |
 |---|---|---|
-| **User** | id, email (unica), name, role, status | Ruoli `admin` (gestisce i siti) e `user` (chat). Tabella vuota fino a M6 |
+| **User** | id, email (unique), name, role, status | Roles `admin` (manages the sites) and `user` (chat). Empty table until M6 |
 
 ### `sources`
 
-| Entità | Attributi chiave | Note |
+| Entity | Key attributes | Notes |
 |---|---|---|
-| **Source** | id, restaurant_name, root_url (unico), site_key (unica, calcolata), status, crawl_interval_hours, exclude_patterns, include_patterns, last_crawled_at, locations_extracted_at, created_by | Un sito di un ristorante. `site_key` è l'host senza `www.`: `x.it` e `https://www.x.it/` sono lo stesso sito. Stati `active`, `paused`, `removed` (oggi nessuna rotta li cambia). Il retrieval usa solo siti `active` |
-| **SourceLocation** | id, source_id, name, city, address (nullable), aliases, cuisine, opening_hours (jsonb, nullable), hours_note (nullable) | Una sede del ristorante, ricavata da un modello dal testo del sito. A ogni estrazione si rifanno tutte, quindi gli id cambiano. `opening_hours` ha i sette giorni, ognuno aperto (con le fasce), chiuso o non indicato: un dato mancante non è un "chiuso". `Source.locations_extracted_at` dice quando |
-| **CrawlRun** | id, source_id, status, started_at, finished_at, pages_found, pages_changed, pages_removed, error | Una singola scansione. Stati `queued`, `running`, `completed`, `failed`. Al massimo una `queued` o `running` per sito (indice unico parziale). Serve per osservabilità e debug |
+| **Source** | id, restaurant_name, root_url (unique), site_key (unique, computed), status, crawl_interval_hours, exclude_patterns, include_patterns, last_crawled_at, locations_extracted_at, created_by | A restaurant's site. `site_key` is the host without `www.`: `x.it` and `https://www.x.it/` are the same site. States `active`, `paused`, `removed` (no route changes them yet). Retrieval only uses `active` sites |
+| **SourceLocation** | id, source_id, name, city, address (nullable), aliases, cuisine, opening_hours (jsonb, nullable), hours_note (nullable) | A restaurant location, extracted by a model from the site's text. Every extraction rebuilds them all, so the ids change. `opening_hours` holds the seven days, each one open (with its time slots), closed or not stated: missing data is not "closed". `Source.locations_extracted_at` says when |
+| **CrawlRun** | id, source_id, status, started_at, finished_at, pages_found, pages_changed, pages_removed, error | A single crawl. States `queued`, `running`, `completed`, `failed`. At most one `queued` or `running` per site (partial unique index). Used for observability and debugging |
 
 ### `documents`
 
-| Entità | Attributi chiave | Note |
+| Entity | Key attributes | Notes |
 |---|---|---|
-| **Document** | id, source_id, url (canonico), title, active_version_id (nullable), last_seen_at, deleted_at | Una **pagina** del sito (o un file collegato, es. menu PDF). Unico `(source_id, url)`. `deleted_at` valorizzato quando la pagina sparisce dal sito |
-| **DocumentVersion** | id, document_id, source_id, crawl_run_id (nullable), version_number, status, content_hash, storage_key, content_type, http_status, fetched_at, error, activated_at | Unico `(document_id, version_number)`. Stati: `fetched → processing → ready → active → superseded`, oppure `failed`. **Al massimo una versione `active` per pagina** (indice unico parziale). Se una scansione viene eliminata, `crawl_run_id` diventa null: ripulire lo storico delle scansioni non cancella i contenuti |
+| **Document** | id, source_id, url (canonical), title, active_version_id (nullable), last_seen_at, deleted_at | A **page** of the site (or a linked file, e.g. a PDF menu). Unique `(source_id, url)`. `deleted_at` is set when the page disappears from the site |
+| **DocumentVersion** | id, document_id, source_id, crawl_run_id (nullable), version_number, status, content_hash, storage_key, content_type, http_status, fetched_at, error, activated_at | Unique `(document_id, version_number)`. States: `fetched → processing → ready → active → superseded`, or `failed`. **At most one `active` version per page** (partial unique index). If a crawl is deleted, `crawl_run_id` becomes null: clearing the crawl history doesn't delete the content |
 
-**Change detection:** a ogni crawl si calcola l'hash del contenuto della pagina. Se è uguale a quello dell'ultima versione non fallita non si crea nulla, si aggiorna solo `last_seen_at`. L'hash è del testo visibile per l'HTML, dei byte per i PDF.
+**Change detection:** at every crawl the hash of the page's content is computed. If it matches the last version that has not failed, nothing is created and only `last_seen_at` is updated. The hash covers the visible text for HTML and the bytes for PDFs.
 
 ### `ingestion`
 
-| Entità | Attributi chiave | Note |
+| Entity | Key attributes | Notes |
 |---|---|---|
-| **EmbeddingIndex** | id, provider, model, dimension, status, activated_at | Stati `building → active → retired`. **Al massimo uno `active`** (vincolo di unicità parziale) |
-| **Chunk** | id, source_id, document_id, version_id, location_id (nullable), ordinal, heading, content, context_header, token_count, testo indicizzato FTS | Unico `(version_id, ordinal)`. `context_header` = ristorante + titolo pagina + sezione, anteposto al contenuto prima dell'embedding. `location_id` null = vale per tutto il ristorante |
-| **ChunkEmbedding** | chunk_id, embedding_index_id, embedding | PK `(chunk_id, embedding_index_id)`: lo stesso chunk ha un vettore per ogni indice. Il cambio di modello costruisce il nuovo indice accanto al vecchio |
+| **EmbeddingIndex** | id, provider, model, dimension, status, activated_at | States `building → active → retired`. **At most one `active`** (partial unique constraint) |
+| **Chunk** | id, source_id, document_id, version_id, location_id (nullable), ordinal, heading, content, context_header, token_count, FTS-indexed text | Unique `(version_id, ordinal)`. `context_header` = restaurant + page title + section, prepended to the content before embedding. `location_id` null = applies to the whole restaurant |
+| **ChunkEmbedding** | chunk_id, embedding_index_id, embedding | PK `(chunk_id, embedding_index_id)`: the same chunk has one vector per index. Changing model builds the new index next to the old one |
 
 ### `chat`
 
-| Entità | Attributi chiave | Note |
+| Entity | Key attributes | Notes |
 |---|---|---|
-| **Conversation** | id, user_id (nullable), title, deleted_at | `user_id` resta vuoto fino a M6 |
-| **Message** | id, conversation_id, seq, role, content, status, search_request (nullable), prompt_id, prompt_version, models, usage (token), timings, error, completed_at | Unico `(conversation_id, seq)`. Ruoli `user`, `assistant` (`system` tolto in M5: il prompt di sistema è nel codice, versionato). `error` spiega i `failed`. Indice parziale sui messaggi `streaming` per la riconciliazione. Stati `streaming`, `completed`, `interrupted`, `failed`. `search_request` è la richiesta di ricerca: query, keywords, properNouns, sedi a cui si limita, massimo di estratti per ristorante e da dove viene (`rewrite`, `original`, `fallback`). `models` registra i modelli di riscrittura, embedding, rerank e risposta. `timings` sono i millisecondi di ogni passo fino al primo token (vedi Task 3) |
-| **MessageCitation** | id, message_id, chunk_id (nullable), marker, url, heading, score | Unico `(message_id, marker)`. `marker` è la posizione dell'estratto nel ranking (fino al prompt v2 era il riferimento `[n]` nel testo; dal v3 il testo non ha numeri e si salvano tutte le pagine date al modello). `url` e `heading` sono copiati al momento della risposta. Se il chunk viene eliminato, `chunk_id` diventa null e la fonte si mostra come "pagina non più disponibile" |
+| **Conversation** | id, user_id (nullable), title, deleted_at | `user_id` stays empty until M6 |
+| **Message** | id, conversation_id, seq, role, content, status, search_request (nullable), prompt_id, prompt_version, models, usage (tokens), timings, error, completed_at | Unique `(conversation_id, seq)`. Roles `user`, `assistant` (`system` was removed in M5: the system prompt is in the code, versioned). States `streaming`, `completed`, `interrupted`, `failed`; `error` explains the `failed` ones. Partial index on `streaming` messages for reconciliation. `search_request` is the search request: query, keywords, properNouns, the locations it is limited to, the maximum excerpts per restaurant and where it comes from (`rewrite`, `original`, `fallback`). `models` records the rewriting, embedding, rerank and answering models. `timings` holds the milliseconds of each step up to the first token (see [Task 3](03-data-flow.md)) |
+| **MessageCitation** | id, message_id, chunk_id (nullable), marker, url, heading, score | Unique `(message_id, marker)`. `marker` is the excerpt's position in the ranking (up to prompt v2 it was the `[n]` reference in the text; since v3 the text has no numbers and all the pages given to the model are saved). `url` and `heading` are copied when the answer is written. If the chunk is deleted, `chunk_id` becomes null and the source is shown as no longer available |
 
 ### `platform`
 
-| Entità | Attributi chiave | Note |
+| Entity | Key attributes | Notes |
 |---|---|---|
-| **IdempotencyKey** | key PK, user_id, request_hash, response, created_at | Per richieste ripetute con lo stesso header `Idempotency-Key`. **Non ancora usata:** l'aggiunta di un sito non ne ha bisogno (il doppione riceve 409) |
+| **IdempotencyKey** | key PK, user_id, request_hash, response, created_at | For repeated requests with the same `Idempotency-Key` header. **Not used yet:** adding a site doesn't need it (the duplicate gets a 409) |
 
-## 3. Decisioni
+## 3. Decisions
 
-| # | Decisione | Perché |
+| # | Decision | Why |
 |---|---|---|
-| 1 | **Nessun tenant**; utente con ruolo `admin` o `user` | Una sola guida con contenuti pubblici |
-| 2 | **Documento = pagina** (URL) di un sito; versione = contenuto della pagina a un certo crawl | Il sync dei siti diventa versioning: una pagina cambiata è una nuova versione |
-| 3 | **Chunk legati alla versione**, non alla pagina | Lo staging della nuova versione funziona da solo; le citazioni restano verificabili nel tempo |
-| 4 | **Chunk e vettori**; di strutturato solo la scheda delle sedi (`source_locations`, aggiunta in M5) | Piatti e prezzi passano dal RAG; le domande che confrontano gli orari di tutti i ristoranti no (vedi Task 1) |
-| 5 | `source_id` e `document_id` **denormalizzati sul chunk**, con **FK composta** `(version_id, document_id, source_id)` → DocumentVersion | Il retrieval filtra per sito e versione attiva con meno JOIN. La FK composta rende impossibili combinazioni incoerenti |
-| 6 | Citazione con **`chunk_id` nullable, SET NULL all'eliminazione**, e URL copiato | La conversazione resta leggibile e il link alla fonte resta mostrabile |
-| 7 | Vettori in tabella separata dal chunk, uno per indice di embedding | Cambio di modello in staging, senza toccare i chunk |
+| 1 | **No tenants**; users with role `admin` or `user` | A single guide with public content |
+| 2 | **Document = page** (URL) of a site; version = the page's content at a given crawl | Keeping sites in sync becomes versioning: a changed page is a new version |
+| 3 | **Chunks belong to the version**, not to the page | Staging the new version comes for free; citations stay verifiable over time |
+| 4 | **Chunks and vectors**; the only structured data is the location card (`source_locations`, added in M5) | Dishes and prices go through the RAG; questions comparing the hours of all the restaurants don't (see Task 1) |
+| 5 | `source_id` and `document_id` **denormalised on the chunk**, with a **composite FK** `(version_id, document_id, source_id)` → DocumentVersion | Retrieval filters by site and active version with fewer JOINs. The composite FK makes inconsistent combinations impossible |
+| 6 | Citation with a **nullable `chunk_id`, SET NULL on delete**, and a copied URL | The conversation stays readable and the source link can still be shown |
+| 7 | Vectors in a separate table from the chunk, one per embedding index | Changing model in staging, without touching the chunks |
 
-## 4. Vincoli di integrità chiave
+## 4. Key integrity constraints
 
-- **La versione attiva appartiene alla pagina:** FK composta `(active_version_id, id)` di Document → `(id, document_id)` di DocumentVersion.
-- **Coerenza del chunk:** FK composta `(version_id, document_id, source_id)` → DocumentVersion. Per sostenerla, DocumentVersion ha un vincolo unico su `(id, document_id, source_id)`, e a sua volta una FK composta `(document_id, source_id)` → Document.
-- **Una pagina per URL in ogni sito:** unico `(source_id, url)` su Document.
-- **Un solo indice di embedding attivo:** unicità parziale su `status = 'active'`.
+- **The active version belongs to the page:** composite FK `(active_version_id, id)` of Document → `(id, document_id)` of DocumentVersion.
+- **Chunk consistency:** composite FK `(version_id, document_id, source_id)` → DocumentVersion. To support it, DocumentVersion has a unique constraint on `(id, document_id, source_id)` and, in turn, a composite FK `(document_id, source_id)` → Document.
+- **One page per URL in each site:** unique `(source_id, url)` on Document.
+- **A single active embedding index:** partial uniqueness on `status = 'active'`.
 
-## 5. Come i vincoli servono i flussi
+## 5. How the constraints serve the flows
 
-- **Retrieval:** un chunk è candidato se `chunk.version_id = document.active_version_id`, la pagina non è eliminata, il sito è `active` e il vettore appartiene all'indice attivo.
-- **Pagina modificata:** il crawl crea la v2 mentre `active_version_id` punta ancora alla v1. L'ingestion produce i chunk della v2, poi `activateVersion` sposta il puntatore in un'unica transazione.
-- **Pagina sparita dal sito:** il crawl la marca `deleted_at` e sparisce subito dal retrieval. I contenuti si conservano: se la pagina ricompare torna visibile.
-- **Sito rimosso:** con lo stato `removed` sparisce subito dal retrieval. La rotta per farlo e la pulizia dei contenuti arrivano con M6.
+- **Retrieval:** a chunk is a candidate if `chunk.version_id = document.active_version_id`, the page is not deleted, the site is `active` and the vector belongs to the active index.
+- **Page changed:** the crawl creates v2 while `active_version_id` still points to v1. Ingestion produces v2's chunks, then `activateVersion` moves the pointer in a single transaction.
+- **Page gone from the site:** the crawl sets `deleted_at` and it disappears from retrieval right away. The content is kept: if the page comes back it becomes visible again.
+- **Site removed:** with the `removed` state it disappears from retrieval right away. The route to do this and the content clean-up come with M6.
 
-## 6. Punti aperti
+## 6. Open points
 
-- **M2 (deciso):** gli URL si normalizzano prima di salvarli (`sources/domain/url.ts`), e l'hash si fa sul testo visibile, perché l'HTML grezzo cambia a ogni visita (token, date, script).
-- **M3 (deciso):** `chunk_embeddings.embedding` è `vector(1536)`, con indice HNSW sulla distanza coseno. pgvector ha colonne a dimensione fissa: un modello futuro con un'altra dimensione avrà una tabella sua, creata con la re-indicizzazione.
-- **M6:** meccanismo di autenticazione e relative tabelle in `identity`.
+- **M2 (decided):** URLs are normalised before saving (`sources/domain/url.ts`), and the hash covers the visible text, because raw HTML changes at every visit (tokens, dates, scripts).
+- **M3 (decided):** `chunk_embeddings.embedding` is `vector(1536)`, with an HNSW index on cosine distance. pgvector columns have a fixed size: a future model with a different size will get its own table, created by the re-indexing.
+- **M6:** the authentication mechanism and its tables in `identity`.

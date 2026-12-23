@@ -1,9 +1,9 @@
-# Spike — Stack su Bun
+# Spike — The stack on Bun
 
-Obiettivo: verificare, prima di M2, che Fastify, BullMQ, Playwright e Postgres (pgvector) funzionino insieme sotto Bun.
-Codice usa e getta: non è la base del progetto.
+Goal: check, before M2, that Fastify, BullMQ, Playwright and Postgres (pgvector) work together on Bun.
+Throwaway code: it is not the base of the project.
 
-## Come si lancia
+## How to run it
 
 ```bash
 docker compose up -d
@@ -13,41 +13,41 @@ bun run spike.ts
 docker compose down
 ```
 
-## Cosa verifica
+## What it checks
 
-`spike.ts` simula in piccolo il flusso reale del crawling:
+`spike.ts` simulates the real crawling flow on a small scale:
 
-1. Postgres con l'estensione pgvector (distanza coseno tra due vettori).
-2. Fastify serve una pagina che genera il contenuto **solo in JavaScript**, come i siti fatti con Wix e simili.
-3. Fastify fa streaming **SSE** (servirà per la chat, M5).
-4. Una route Fastify accoda un job BullMQ e risponde `202`.
-5. Un worker BullMQ apre la pagina con **Playwright** (Chromium headless), aspetta il contenuto generato e ne estrae il testo.
-6. Il testo viene salvato in Postgres, senza la barra di navigazione.
+1. Postgres with the pgvector extension (cosine distance between two vectors).
+2. Fastify serves a page that builds its content **only in JavaScript**, like sites made with Wix and similar tools.
+3. Fastify streams over **SSE** (needed for the chat, M5).
+4. A Fastify route queues a BullMQ job and responds `202`.
+5. A BullMQ worker opens the page with **Playwright** (headless Chromium), waits for the generated content and extracts its text.
+6. The text is saved to Postgres, without the navigation bar.
 
-## Risultato (2026-12-16)
+## Result (2026-12-16)
 
-**6/6 controlli superati, su 3 esecuzioni consecutive.**
+**6/6 checks passed, in 3 consecutive runs.**
 
-| Componente | Versione |
+| Component | Version |
 |---|---|
 | Bun | 1.3.5 |
 | Fastify | 5.12.10 |
-| BullMQ | 6.7.15 (con ioredis) |
+| BullMQ | 6.7.15 (with ioredis) |
 | Playwright | 1.66.0 (Chromium headless shell) |
 | pg | 8.23.1 |
-| Postgres | 17 + pgvector (immagine `pgvector/pgvector:pg17`) |
+| Postgres | 17 + pgvector (image `pgvector/pgvector:pg17`) |
 
-Il job di crawl (accodamento, apertura pagina, estrazione, salvataggio) ha impiegato circa 0,6 s sulla pagina di test locale. Non è una misura dei siti reali.
+The crawl job (enqueueing, opening the page, extracting, saving) took about 0.6 s on the local test page. It is not a measurement of real sites.
 
-## Cosa abbiamo imparato
+## What we learned
 
-- **BullMQ 6 non installa più `ioredis`:** è una dipendenza opzionale. Va installata a parte e passata come istanza, con `maxRetriesPerRequest: null` (richiesto dai Worker). BullMQ offre anche un adattatore per il client Redis nativo di Bun, ma non lo usiamo: sarebbe un'API specifica di Bun.
-- **I browser di Playwright vanno scaricati** a ogni aggiornamento di versione (`playwright install chromium --only-shell`). Da prevedere nel Dockerfile del worker.
-- **Codifica dei caratteri:** una pagina servita senza `charset` viene letta da Chromium come Windows-1252 ("ragù" → "ragÃ¹"). Molti siti reali dichiarano il charset in modo sbagliato o non lo dichiarano: il crawler dovrà gestirlo (punto per M2).
-- **Fastify e SSE:** per lo streaming si prende il controllo della risposta con `reply.hijack()` e si scrive sul socket grezzo. Funziona sotto Bun.
+- **BullMQ 6 no longer installs `ioredis`:** it is an optional dependency. It must be installed separately and passed as an instance, with `maxRetriesPerRequest: null` (required by Workers). BullMQ also offers an adapter for Bun's native Redis client, but we don't use it: it would be a Bun-specific API.
+- **Playwright's browsers must be downloaded** at every version update (`playwright install chromium --only-shell`). The worker's Dockerfile will need this.
+- **Character encoding:** Chromium reads a page served without a `charset` as Windows-1252 ("ragù" → "ragÃ¹"). Many real sites declare the wrong charset or none: the crawler will have to handle it (a point for M2).
+- **Fastify and SSE:** for streaming, take control of the response with `reply.hijack()` and write to the raw socket. It works on Bun.
 
-## Limiti di questo test
+## Limits of this test
 
-- La pagina è locale e semplice: non verifica siti reali, robots.txt, redirect, timeout o pagine pesanti.
-- Una sola pagina e un solo worker: non verifica la concorrenza né il consumo di memoria di Chromium sotto carico.
-- Bun locale è la 1.3.5; Playwright dichiara di testare il proprio test runner su Bun 1.4.3. Conviene aggiornare Bun prima di iniziare M2.
+- The page is local and simple: it doesn't cover real sites, robots.txt, redirects, timeouts or heavy pages.
+- A single page and a single worker: it doesn't cover concurrency or Chromium's memory use under load.
+- The local Bun is 1.3.5; Playwright says it tests its own test runner on Bun 1.4.3. It is worth updating Bun before starting M2.

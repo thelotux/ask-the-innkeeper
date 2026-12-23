@@ -6,13 +6,13 @@ import { chunkMarkdown, contextHeaderOf, type MarkdownChunk } from "../domain/ch
 import { htmlToMarkdown } from "../domain/html-to-markdown";
 import { chunkEmbeddings, chunks } from "../infra/schema";
 
-/** I passi comuni alla prima elaborazione (`ingestVersion`) e alla rielaborazione (`reindexVersion`). */
+/** The steps shared by first processing (`ingestVersion`) and reprocessing (`reindexVersion`). */
 
 export interface Piece extends MarkdownChunk {
   contextHeader: string;
 }
 
-/** La homepage è la pagina dell'URL radice del sito: tiene il footer (vedi htmlToMarkdown). */
+/** The home page is the page at the site's root URL: it keeps its footer (see htmlToMarkdown). */
 function isHomepage(url: string, rootUrl: string): boolean {
   const path = (u: string) => new URL(u).pathname.replace(/\/+$/, "");
   return path(url) === path(rootUrl);
@@ -22,7 +22,7 @@ export function htmlPageToMarkdown(body: Uint8Array, url: string, rootUrl: strin
   return htmlToMarkdown(new TextDecoder().decode(body), { isHomepage: isHomepage(url, rootUrl) });
 }
 
-/** I chunk di un testo pulito, ciascuno con l'intestazione ristorante · pagina · sezione. */
+/** The chunks of a clean text, each with the header restaurant · page · section. */
 export function piecesOf(
   markdown: string,
   page: { restaurantName: string; pageTitle: string | null },
@@ -33,17 +33,17 @@ export function piecesOf(
   }));
 }
 
-/** Il testo che va al modello di embedding. */
+/** The text sent to the embedding model. */
 export const embeddingTextOf = (piece: Piece) => `${piece.contextHeader}\n\n${piece.content}`;
 
-/** Sostituisce chunk e vettori di una versione in una transazione breve. */
+/** Replaces a version's chunks and vectors in one short transaction. */
 export async function replaceChunks(
   db: Db,
   input: { version: VersionToProcess; indexId: string; pieces: Piece[]; vectors: number[][] },
 ): Promise<void> {
   const { version, pieces, vectors } = input;
   await db.transaction(async (tx) => {
-    // La sede di ogni chunk, con le sedi note del sito. A ogni estrazione si riassegnano tutte.
+    // Each chunk's location, using the site's known locations. Every extraction reassigns them all.
     const locations = await lockLocations(tx, version.sourceId);
     await tx.delete(chunks).where(eq(chunks.versionId, version.versionId));
     const saved = await tx

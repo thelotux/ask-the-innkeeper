@@ -1,7 +1,7 @@
-// Test di prova: Fastify + BullMQ + Playwright + pg sotto Bun.
-// Simula in piccolo il flusso reale: una route accoda un "crawl", un worker BullMQ
-// apre con Playwright una pagina che genera il contenuto in JavaScript, estrae il testo
-// e lo salva in Postgres. Verifica anche lo streaming SSE da Fastify.
+// Smoke test: Fastify + BullMQ + Playwright + pg on Bun.
+// Simulates the real flow on a small scale: a route queues a "crawl", a BullMQ worker uses
+// Playwright to open a page that builds its content in JavaScript, extracts the text and saves it
+// to Postgres. It also checks SSE streaming from Fastify.
 import Fastify from "fastify";
 import { Queue, QueueEvents, Worker } from "bullmq";
 import IORedis from "ioredis";
@@ -9,8 +9,8 @@ import { chromium } from "playwright";
 import pg from "pg";
 
 const PORT = 3999;
-// Da BullMQ 6 ioredis è una dipendenza opzionale: gli passiamo un'istanza esplicita.
-// maxRetriesPerRequest: null è richiesto dai Worker (comandi bloccanti).
+// Since BullMQ 6, ioredis is an optional dependency: we pass an explicit instance.
+// maxRetriesPerRequest: null is required by Workers (blocking commands).
 const redis = new IORedis({ host: "127.0.0.1", port: 6390, maxRetriesPerRequest: null });
 const db = new pg.Pool({ connectionString: "postgres://spike:spike@127.0.0.1:5440/spike" });
 
@@ -32,9 +32,9 @@ record("pg + pgvector", vecRows[0].distance === 1, `distanza coseno = ${vecRows[
 // ---- Fastify ----
 const app = Fastify();
 
-// Pagina che genera il contenuto solo via JavaScript, come i siti Wix & co.
+// A page that builds its content only through JavaScript, like Wix sites.
 app.get("/ristorante", async (_req, reply) => {
-  // Senza charset Chromium legge l'UTF-8 come Windows-1252 ("ragù" → "ragÃ¹").
+  // Without a charset Chromium reads UTF-8 as Windows-1252 ("ragù" → "ragÃ¹").
   reply.type("text/html; charset=utf-8").send(`<!doctype html><html><head><title>Trattoria Spike</title></head>
     <body><nav>Home | Menu | Contatti</nav><main id="app"></main>
     <script>
@@ -45,7 +45,7 @@ app.get("/ristorante", async (_req, reply) => {
     </script></body></html>`);
 });
 
-// Streaming SSE grezzo, come servirà per la chat (M5).
+// Raw SSE streaming, as the chat will need (M5).
 app.get("/sse", (req, reply) => {
   reply.hijack();
   reply.raw.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
@@ -85,7 +85,7 @@ record(
   `${events.length} eventi ricevuti`
 );
 
-// ---- BullMQ worker con Playwright ----
+// ---- BullMQ worker with Playwright ----
 const browser = await chromium.launch();
 const worker = new Worker(
   "crawl",
@@ -126,7 +126,7 @@ record(
 const { rows: saved } = await db.query("SELECT content FROM spike_pages");
 record("salvataggio in Postgres", saved.length === 1 && !saved[0].content.includes("Home | Menu"), `${saved.length} pagina salvata, navigazione esclusa`);
 
-// ---- Chiusura ----
+// ---- Shutdown ----
 await worker.close();
 await queueEvents.close();
 await queue.close();

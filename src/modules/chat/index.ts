@@ -1,7 +1,7 @@
 /**
- * Modulo `chat`: conversazioni e risposte.
- * - conversations/: conversazioni, messaggi, citazioni, storico;
- * - orchestration/: riscrittura della domanda, ricerca, prompt, streaming, salvataggio.
+ * `chat` module: conversations and answers.
+ * - conversations/: conversations, messages, citations, history;
+ * - orchestration/: question rewriting, search, prompt, streaming, saving.
  */
 export {
   type ConversationView,

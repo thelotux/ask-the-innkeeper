@@ -3,7 +3,7 @@ import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
 export type Db = PostgresJsDatabase;
-/** Il tipo di `tx` dentro `db.transaction(async (tx) => ...)`. */
+/** The type of `tx` inside `db.transaction(async (tx) => ...)`. */
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 export interface Database {
@@ -13,11 +13,11 @@ export interface Database {
 }
 
 /**
- * Connessione a Postgres tramite il pooler Supabase in modalità transaction.
+ * Postgres connection through the Supabase pooler in transaction mode.
  *
- * - `prepare: false`: il pooler in transaction mode non supporta i prepared statement.
- * - Pool piccolo per processo: le connessioni reali le condivide il pooler tra tutti i container.
- * - Niente funzionalità di sessione (LISTEN/NOTIFY, advisory lock di sessione).
+ * - `prepare: false`: the pooler in transaction mode doesn't support prepared statements.
+ * - Small pool per process: the pooler shares the real connections among all containers.
+ * - No session features (LISTEN/NOTIFY, session advisory locks).
  */
 export function createDatabase(options: { url: string; maxConnections: number }): Database {
   const client = postgres(options.url, {
@@ -28,7 +28,7 @@ export function createDatabase(options: { url: string; maxConnections: number })
     onnotice: () => {},
   });
 
-  // Nomi TypeScript in camelCase, colonne in snake_case (stessa impostazione di drizzle.config.ts).
+  // TypeScript names in camelCase, columns in snake_case (same setting as drizzle.config.ts).
   const db = drizzle({ client, casing: "snake_case" });
 
   return {

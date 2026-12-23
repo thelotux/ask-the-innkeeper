@@ -1,6 +1,6 @@
 /**
- * Riscansione periodica e riconciliazione sul database locale vero. Le date si spostano
- * all'indietro con SQL, invece di aspettare; la coda è finta e registra i job.
+ * Periodic recrawl and reconciliation on the real local database. Dates are moved back with SQL
+ * instead of waiting; the queue is fake and records the jobs.
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { renotifyStaleVersions } from "@modules/documents";
@@ -31,7 +31,7 @@ afterAll(async () => {
 
 type RunStatus = "queued" | "running" | "completed" | "failed";
 
-/** Un sito con un crawl nello stato dato, iniziato/finito `hoursAgo` ore fa. */
+/** A site with a crawl in the given state, started/finished `hoursAgo` hours ago. */
 async function siteWithRun(
   status: RunStatus,
   hoursAgo: number,
@@ -70,16 +70,16 @@ async function runsOf(sourceId: string) {
 describe("riscansione periodica", () => {
   test("riscansiona solo i siti scaduti, secondo l'esito dell'ultimo crawl", async () => {
     const due = [
-      await siteWithRun("completed", 8 * 24), // una settimana è passata
-      await siteWithRun("failed", 25), // fallito da più di 24 ore
-      await siteWithRun("failed", 2, { intervalHours: 1 }), // intervallo più corto di 24 ore
+      await siteWithRun("completed", 8 * 24), // a week has passed
+      await siteWithRun("failed", 25), // failed more than 24 hours ago
+      await siteWithRun("failed", 2, { intervalHours: 1 }), // interval shorter than 24 hours
     ];
     const notDue = [
-      await siteWithRun("completed", 24), // crawl di ieri
-      await siteWithRun("failed", 2), // fallito da poco: si aspettano 24 ore
-      await siteWithRun("completed", 8 * 24, { paused: true }), // sito in pausa
-      await siteWithRun("queued", 0), // crawl già in coda
-      await siteWithRun("running", 0.5), // crawl in corso
+      await siteWithRun("completed", 24), // yesterday's crawl
+      await siteWithRun("failed", 2), // failed recently: wait 24 hours
+      await siteWithRun("completed", 8 * 24, { paused: true }), // paused site
+      await siteWithRun("queued", 0), // crawl already queued
+      await siteWithRun("running", 0.5), // crawl running
     ];
 
     const crawlRunIds = await requestDueRecrawls({ db, queue });

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { LlmUsage } from "./llm";
 
 export interface PdfReadRequest {
-  /** Cosa fare del documento (es. trascriverlo in Markdown). */
+  /** What to do with the document (e.g. transcribe it to Markdown). */
   instructions: string;
   pdf: Uint8Array;
   filename: string;
@@ -10,7 +10,7 @@ export interface PdfReadRequest {
   signal?: AbortSignal;
 }
 
-/** Un modello multimodale che legge un PDF com'è impaginato (testo, colonne, immagini). */
+/** A multimodal model that reads a PDF as laid out (text, columns, images). */
 export interface PdfReader {
   readonly model: string;
   read(request: PdfReadRequest): Promise<{ text: string; usage?: LlmUsage }>;
@@ -40,16 +40,16 @@ export interface OpenRouterPdfReaderOptions {
   apiKey: string;
   baseUrl: string;
   model: string;
-  /** Un menu di 12 pagine richiede ~25 s. Default 180 s. */
+  /** A 12-page menu takes about 25 s. Default 180 s. */
   timeoutMs?: number;
   fetch?: typeof fetch;
 }
 
 /**
- * Lettura di PDF via OpenRouter: il file va al modello così com'è (`file-parser` con motore
- * `native`), che vede le pagine come immagini e come testo. Solo fornitori che non conservano
- * i dati. Una risposta troncata (`finish_reason: length`) è un errore: un menu a metà
- * sembrerebbe completo.
+ * Reads PDFs through OpenRouter: the file goes to the model as it is (`file-parser` with the
+ * `native` engine), which sees the pages both as images and as text. Only providers that don't
+ * retain data. A truncated response (`finish_reason: length`) is an error: half a menu would look
+ * complete.
  */
 export function createOpenRouterPdfReader(options: OpenRouterPdfReaderOptions): PdfReader {
   const doFetch = options.fetch ?? fetch;

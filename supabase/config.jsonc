@@ -49,7 +49,7 @@
     // OrioleDB version to use as the Postgres storage engine. Leave empty to use the default engine.
     "orioledb_version": "",
 
-    // Pooler attivo anche in locale: API e worker si collegano da qui, come in produzione.
+    // Pooler enabled locally too: API and worker connect through it, as in production.
     "pooler": {
       "enabled": true,
       // Port to use for the local connection pooler.
@@ -75,7 +75,7 @@
       "schema_paths": []
     },
 
-    // Le migrazioni le gestisce drizzle-kit (cartella drizzle/), non la CLI di Supabase.
+    // drizzle-kit manages the migrations (drizzle/ folder), not the Supabase CLI.
     "seed": {
       // If enabled, seeds the database after migrations during a db reset.
       "enabled": false,
@@ -101,7 +101,7 @@
     // },
   },
 
-  // Non usato.
+  // Not used.
   "realtime": {
     "enabled": false,
     // Bind realtime via either IPv4 or IPv6. (default: IPv4)
@@ -452,7 +452,7 @@
     }
   },
 
-  // Non usato: la logica sta in API e worker.
+  // Not used: the logic lives in the API and the worker.
   "edge_runtime": {
     "enabled": false,
     // Supported request policies: `oneshot`, `per_worker`.
@@ -469,7 +469,7 @@
     // },
   },
 
-  // Non usato in locale: log e metriche li gestiamo noi (M7).
+  // Not used locally: we handle logs and metrics ourselves (M7).
   "analytics": {
     "enabled": false,
     "port": 54327,

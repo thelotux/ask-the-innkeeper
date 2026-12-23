@@ -1,6 +1,6 @@
 /**
- * API pubblica del modulo sources: i siti dei ristoranti e il loro crawling.
- * Gli altri moduli e le app importano solo da qui.
+ * Public API of the sources module: the restaurant sites and their crawling.
+ * Other modules and the apps import only from here.
  */
 export {
   type CrawledPage,
@@ -71,7 +71,7 @@ export { createPlaywrightFetcher } from "./infra/playwright-fetcher";
 export { loadRobotsPolicy } from "./infra/robots";
 export { loadSitemapUrls } from "./infra/sitemap";
 
-/** Token con cui il crawler si presenta: è quello che i siti usano nelle regole di robots.txt. */
+/** Token the crawler identifies itself with: the one sites use in their robots.txt rules. */
 export const CRAWLER_USER_AGENT_TOKEN = "RagCapstoneBot";
 export const CRAWLER_USER_AGENT = `Mozilla/5.0 (compatible; ${CRAWLER_USER_AGENT_TOKEN}/0.1)`;
 export {

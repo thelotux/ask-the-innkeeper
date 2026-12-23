@@ -1,6 +1,6 @@
 /**
- * Dashboard delle code: protetta da basic auth, senza toccare le altre rotte dell'API.
- * Le code puntano al Redis locale (`bun run infra:up`) solo per la chiamata che elenca le code.
+ * Queue dashboard: protected by basic auth, without affecting the API's other routes.
+ * The queues point to the local Redis (`bun run infra:up`) only for the call that lists them.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { Queue } from "bullmq";
@@ -21,7 +21,7 @@ const app = buildApi({
 
 afterAll(async () => {
   await app.close();
-  // La coda di prova non deve restare in Redis (comparirebbe nella dashboard vera).
+  // The test queue must not stay in Redis (it would show up in the real dashboard).
   await queue.obliterate({ force: true });
   await queue.close();
   await connection.quit();

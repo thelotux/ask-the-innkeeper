@@ -25,13 +25,13 @@ export interface ChatDeps {
 }
 
 export const CHAT_SETTINGS = {
-  /** Messaggi di storico (domande + risposte) dati a riscrittura e risposta. */
+  /** History messages (questions + answers) given to the rewriting and answering steps. */
   historyMessages: 6,
-  /** Oltre questo tempo la riscrittura si abbandona e si cerca con il ripiego. */
+  /** Past this time the rewrite is abandoned and the search uses the fallback. */
   rewriteTimeoutMs: 2_500,
-  /** Comprende i token di ragionamento, che si consumano prima del testo. */
+  /** Includes the reasoning tokens, which are spent before the text. */
   answerMaxTokens: 4_000,
-  /** Ragionamento breve: elenchi più completi, in cambio di qualche secondo prima del testo. */
+  /** Brief reasoning: more complete lists, in exchange for a few seconds before the text. */
   answerReasoning: "low",
   answerTemperature: 0.2,
 } as const;
@@ -39,13 +39,13 @@ export const CHAT_SETTINGS = {
 export interface ChatSource {
   marker: number;
   restaurantName: string;
-  /** La sede dell'estratto; null se vale per tutto il ristorante. */
+  /** The excerpt's location; null if it applies to the whole restaurant. */
   locationName: string | null;
   url: string;
   heading: string | null;
 }
 
-/** Gli eventi che arrivano al client, nell'ordine. */
+/** The events sent to the client, in order. */
 export type ChatEvent =
   | { type: "start"; userMessageId: string; messageId: string }
   | { type: "sources"; searchRequest: SearchRequest; sources: ChatSource[] }
@@ -61,11 +61,11 @@ export type ChatEvent =
 export { ConversationNotFoundError };
 
 /**
- * Una domanda in una conversazione, dall'inizio alla fine:
- * salva la domanda → riscrive → cerca → risponde in streaming → salva risposta e citazioni.
- * `emit` riceve gli eventi per il client. Se `signal` si annulla (client disconnesso) la
- * generazione si ferma e si salva il testo prodotto fin lì come `interrupted`.
- * Lancia ConversationNotFoundError prima di emettere qualunque evento.
+ * One question in a conversation, from start to finish: save the question → rewrite → search →
+ * stream the answer → save the answer and its citations.
+ * `emit` receives the events for the client. If `signal` aborts (client disconnected), generation
+ * stops and the text produced so far is saved as `interrupted`.
+ * Throws ConversationNotFoundError before emitting any event.
  */
 export async function answerQuestion(
   deps: ChatDeps,
@@ -105,7 +105,7 @@ export async function answerQuestion(
 
   const finish = async (status: "completed" | "interrupted" | "failed", error?: unknown) => {
     timings.totalMs = elapsed();
-    // Le fonti della risposta sono gli estratti dati al modello, nell'ordine del ranking.
+    // The answer's sources are the excerpts given to the model, in ranking order.
     const used = answerHasSources(text) ? hits : [];
     const errorText = error === undefined ? undefined : String((error as Error)?.message ?? error);
     await finishMessage(deps.db, exchange.assistantMessageId, {
@@ -153,13 +153,13 @@ export async function answerQuestion(
     if (rewrite.usage) usage.rewrite = rewrite.usage;
     searchRequest = rewrite.request;
 
-    // La domanda nomina una città o una sede nota? Allora si cerca solo lì.
+    // Does the question name a known city or location? Then only search there.
     const namedText = [searchRequest.query, ...searchRequest.properNouns].join(" ");
-    // Nel ripiego la query contiene anche la domanda precedente: se l'ultima nomina un luogo
-    // ("e a Chieti?" dopo "dove mangio a Pescara?") vale solo quello.
+    // In the fallback the query also contains the previous question: if the latest one names a
+    // place ("e a Chieti?" after "dove mangio a Pescara?"), only that place counts.
     const placesText =
       searchRequest.source === "fallback" ? [input.question, namedText] : [namedText];
-    // Non nomina un ristorante? Allora pochi estratti per ognuno, così ne entrano di più.
+    // No restaurant named? Then take few excerpts from each, so more restaurants fit.
     const {
       locations: places,
       searchIn,
@@ -215,7 +215,8 @@ export async function answerQuestion(
             })),
             cards,
             now,
-            // Nel ripiego la query porta anche la domanda precedente: prima vale l'ultima.
+            // In the fallback the query also carries the previous question: the latest one takes
+            // priority.
             askedTime(input.question, now) ?? askedTime(searchRequest.query, now),
             byCuisine,
             searchRequest.source === "rewrite" ? searchRequest.query : undefined,
@@ -236,7 +237,7 @@ export async function answerQuestion(
         usage.answer = event.usage;
       }
     }
-    // Un modello che finisce senza scrivere niente (es. token esauriti) non ha risposto.
+    // A model that finishes without writing anything (e.g. it ran out of tokens) has not answered.
     if (!text.trim()) throw new Error("il modello non ha prodotto testo");
     await finish("completed");
   } catch (error) {

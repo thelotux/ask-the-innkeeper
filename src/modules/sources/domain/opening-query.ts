@@ -1,14 +1,14 @@
 import { type OpeningHours, WEEK_DAYS, type WeekDay } from "./opening-hours";
 
 /**
- * Quando, secondo una domanda, e chi è aperto allora. Lo decide il codice e non il modello:
- * confrontare venti schede è un calcolo, e il modello ne sbagliava o ne saltava qualcuna.
+ * When, according to a question, and who is open then. Code decides, not the model: comparing
+ * twenty cards is a calculation, and the model got some wrong or skipped them.
  */
 export interface AskedTime {
   day: WeekDay;
-  /** Minuti dalla mezzanotte, se la domanda dice anche il momento (pranzo, cena, adesso). */
+  /** Minutes from midnight, if the question also gives the moment (lunch, dinner, now). */
   minute?: number;
-  /** Come dirlo: "domenica", "lunedì a cena". */
+  /** How to say it: "domenica", "lunedì a cena". */
   label: string;
 }
 
@@ -22,7 +22,7 @@ const DAY_NAMES: Record<WeekDay, string> = {
   dom: "domenica",
 };
 
-/** Senza accenti e in minuscolo, con spazi ai bordi per cercare parole intere. */
+/** No accents, lower case, with spaces at both ends to look for whole words. */
 const plain = (text: string) =>
   ` ${text
     .normalize("NFD")
@@ -34,7 +34,7 @@ const LUNCH = 13 * 60;
 const DINNER = 20 * 60 + 30;
 const DAY_MINUTES = 24 * 60;
 
-/** Giorno e ora in Italia. */
+/** Day and time in Italy. */
 function romeNow(now: Date): { dayIndex: number; minute: number } {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Rome",
@@ -49,8 +49,8 @@ function romeNow(now: Date): { dayIndex: number; minute: number } {
 }
 
 /**
- * Il giorno e il momento che la domanda chiede, o null se non ne chiede uno solo ("sabato e
- * domenica", nessun giorno): allora servono gli orari completi.
+ * The day and moment the question asks about, or null if it doesn't ask about exactly one ("sabato
+ * e domenica", no day): the full hours are needed then.
  */
 export function askedTime(question: string, now: Date): AskedTime | null {
   const text = plain(question);
@@ -82,7 +82,7 @@ export function askedTime(question: string, now: Date): AskedTime | null {
 
 const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 
-/** Se una sede è aperta in quel momento; `unknown` se il sito non basta per dirlo. */
+/** Whether a location is open at that time; `unknown` if the site doesn't give enough to tell. */
 export function openAt(
   hours: OpeningHours | null,
   asked: Pick<AskedTime, "day" | "minute">,
@@ -98,13 +98,13 @@ export function openAt(
       const end = minuteOf(close);
       return at >= start && at < (end <= start ? end + DAY_MINUTES : end);
     });
-  // Dopo mezzanotte può valere ancora la fascia della sera prima.
+  // After midnight the previous evening's slot may still apply.
   const yesterday = WEEK_DAYS[(WEEK_DAYS.indexOf(asked.day) + 6) % 7] as WeekDay;
   if (covers(asked.day, minute) || covers(yesterday, minute + DAY_MINUTES)) return "open";
   return status === "unknown" || (status === "open" && slots.length === 0) ? "unknown" : "closed";
 }
 
-/** Cucine che una domanda può chiedere, e come le schede le chiamano. */
+/** Cuisines a question can ask for, and what the cards call them. */
 const CUISINES = [
   { asked: "pesce|frutti di mare", card: /pesce|mare/ },
   { asked: "carne|carni|bisteccheria|braceria", card: /carne|brace/ },
@@ -116,9 +116,9 @@ const VENUES = "ristorant[ei]|local[ei]|trattori[ae]|osteri[ae]|post[oi]";
 const VENUES_BY_CUISINE = "pizzeri[ae]|bisteccheri[ae]|braceri[ae]";
 
 /**
- * Se la domanda cerca un ristorante per tipo di cucina ("ristoranti di pesce", "pesce, aperti
- * lunedì"): allora contano solo quelli che lo dichiarano. Una domanda su un piatto ("chi fa la
- * frittura di pesce?") no: può averlo in menu anche chi non è "di pesce".
+ * Whether the question looks for a restaurant by cuisine type ("ristoranti di pesce", "pesce,
+ * aperti lunedì"): then only those that declare it count. A question about a dish ("chi fa la
+ * frittura di pesce?") doesn't: a place can have it on the menu without being a seafood restaurant.
  */
 export function asksVenueByCuisine(question: string): boolean {
   const text = plain(question);
@@ -134,8 +134,8 @@ export function asksVenueByCuisine(question: string): boolean {
 }
 
 /**
- * Le sedi con uno dei tipi di cucina chiesti; tutte se la domanda non ne chiede, o se nessuna
- * lo dichiara (il tipo può mancare dalla scheda ed essere nei testi).
+ * The locations with one of the requested cuisine types; all of them if the question asks for none,
+ * or if no location declares it (the type may be missing from the card but present in the text).
  */
 export function withAskedCuisine<T extends { cuisine: readonly string[] }>(
   question: string,
