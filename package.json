@@ -1,6 +1,7 @@
 {
   "name": "rag-capstone",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev:api": "bun --watch src/apps/api/main.ts",

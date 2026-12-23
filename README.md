@@ -195,3 +195,7 @@ Sections 7–9 of the [architecture document](docs/m1/01-backend-architecture.md
 - [Database design](docs/m1/02-database-design.md)
 - [Data flow](docs/m1/03-data-flow.md)
 - [Spike: the stack on Bun](spikes/bun-stack/README.md)
+
+## License
+
+[MIT](LICENSE)
