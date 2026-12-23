@@ -1,14 +1,14 @@
 # M1 · Task 1 — Backend architecture
 
-Stato: **decisioni prese, da rivedere col reviewer**
-Aggiornato: 2026-12-16
+Stato: **aggiornato a quello che è costruito** (M1–M5 completate, M7 iniziata, M6 rimandata)
+Aggiornato: 2026-12-23
 
 ## 0. Il prodotto
 
 Una **guida ai ristoranti interrogabile in linguaggio naturale**, per utenti finali. Esempio: «Dove posso mangiare vegano sui Navigli?».
 
 - **Fonte della conoscenza:** i **siti web dei ristoranti**. Un admin inserisce l'URL del sito; il sistema lo scansiona (crawling), ne estrae i contenuti e li tiene aggiornati con ri-scansioni periodiche.
-- **Tutto passa dal RAG:** ogni domanda è risolta con una ricerca su chunk e vettori. **Niente dati strutturati estratti** (orari, prezzi, piatti come campi a sé): la conoscenza è solo testo diviso in chunk, con i relativi vettori.
+- **Tutto passa dal RAG:** ogni domanda è risolta con una ricerca su chunk e vettori. Piatti, prezzi e servizi restano testo diviso in chunk, con i relativi vettori. **Unica eccezione, aggiunta in M5: le schede delle sedi** (indirizzo, tipi di cucina, orari), ricavate dallo stesso sito: un confronto come «chi è aperto la domenica?» deve guardare tutti i ristoranti, e una ricerca ne riporta solo qualche brano.
 - **Niente multi-tenancy:** c'è un'unica guida. Gli utenti hanno due ruoli: **admin** (gestisce i siti) e **utente** (fa chat).
 - **Fonti:** sotto ogni risposta ci sono i link alle pagine del sito da cui viene. Le sceglie il sistema, non il modello: nel testo non ci sono numeri di citazione (decisione di M5).
 
@@ -19,10 +19,10 @@ Monolite modulare: **un solo codebase, due processi**.
 | Processo | Entrypoint | Cosa fa |
 |---|---|---|
 | API server | `apps/api` | Avvia Fastify, registra le route dei moduli, gestisce HTTP e SSE |
-| Worker | `apps/worker` | Avvia BullMQ e registra i job handler dei moduli (crawling, ingestion, riconciliazione) |
-| Evaluation (M7) | `apps/eval` | CLI per valutare retrieval e risposte |
+| Worker | `apps/worker` | Avvia BullMQ e collega i use case dei moduli alle code `crawl`, `ingestion`, `locations` e `maintenance` |
+| Evaluation (M7) | `apps/eval` | Controlli e giudice delle risposte; i comandi sono in `scripts/eval-*.ts` |
 
-`workers` **non è un modulo**: è un processo. Il codice di un job sta nel modulo che possiede quel lavoro, per esempio `ingestion/jobs/`. Il worker si limita a registrarlo. Se un giorno il worker gira su macchine separate, cambia il deploy e il codice resta com'è.
+`workers` **non è un modulo**: è un processo. Il lavoro di un job è un use case del modulo che lo possiede, per esempio `ingestion/application/ingest-version.ts`. Il worker si limita a collegarlo alla sua coda. Se un giorno il worker gira su macchine separate, cambia il deploy e il codice resta com'è.
 
 ### Runtime: Bun
 Tutti i processi girano su **Bun**, che esegue TypeScript senza build, è compatibile con npm e include un test runner.
@@ -48,7 +48,7 @@ Stato del supporto (verificato nelle docs ufficiali, 2026-12-16):
 
 **Pooler in modalità transaction da subito**, anche in locale (`[db.pooler] enabled = true` in `config.toml`), così lo sviluppo si comporta come la produzione:
 - ogni container ha un pool piccolo; il pooler condivide poche connessioni reali tra tutti;
-- vincoli: niente prepared statement, niente funzionalità di sessione (`LISTEN/NOTIFY`, advisory lock di sessione).;
+- vincoli: niente prepared statement, niente funzionalità di sessione (`LISTEN/NOTIFY`, advisory lock di sessione);
 - **le migrazioni usano la connessione diretta**, non il pooler.
 
 **Regola per il worker:** mai tenere aperta una transazione durante il lavoro lento (download con Playwright, chiamate di embedding). Prima il lavoro, poi una transazione breve per salvare.
@@ -73,41 +73,45 @@ Stato del supporto (verificato nelle docs ufficiali, 2026-12-16):
 ```
 src/
   apps/
-    api/          # bootstrap Fastify
-    worker/       # bootstrap BullMQ
-    eval/         # (M7)
+    api/          # bootstrap Fastify, rotte HTTP (routes/), pagina di prova (web/), Bull Board
+    worker/       # bootstrap BullMQ, un file per ogni coda
+    eval/         # controlli e giudice delle risposte (M7)
+    queues.ts     # code e job: il punto in cui i moduli vengono collegati
   modules/
-    identity/
+    identity/     # per ora solo lo schema (M6)
     sources/
     documents/
     ingestion/
     retrieval/
     chat/
   platform/       # infrastruttura condivisa, senza logica di business
-    config/
+    config/       # variabili d'ambiente, validate all'avvio
     db/           # pool Postgres (via pooler Supabase), transazioni
-    queue/        # connessione Redis, factory di code/worker BullMQ
+    queue/        # connessione Redis
     storage/      # interfaccia FileStorage + adapter Supabase Storage
-    ai/           # interfacce ChatModel, EmbeddingProvider, Reranker + adapter
-    http/         # error handler, auth hook, idempotency, request context
-    observability/# logger, metriche, tracing
+    ai/           # interfacce LlmProvider, EmbeddingProvider, RerankProvider, PdfReader + adapter OpenRouter
+    http/         # hook di autenticazione
+    idempotency/  # solo la tabella, non ancora usata
+    observability/# logger
+    process/      # chiusura ordinata, timeout
 ```
 
-Struttura interna di ogni modulo:
+Struttura interna di ogni modulo (solo le cartelle che servono):
 
 ```
 modules/<nome>/
   index.ts        # API pubblica: l'UNICO file importabile da altri moduli
-  domain/         # entità, regole, stati
+  domain/         # regole pure, senza database né rete
   application/    # use case
-  infra/          # repository SQL, adapter
-  http/           # route Fastify (se il modulo espone API)
-  jobs/           # job handler (se il modulo ha lavoro asincrono)
+  infra/          # schema Drizzle, query SQL, adapter
 ```
+
+`chat` divide i use case in `conversations/` e `orchestration/` (vedi sotto). Le rotte HTTP e i worker BullMQ stanno in `apps/`: leggono la richiesta o il job e chiamano un use case del modulo.
 
 ## 3. Moduli
 
 ### `identity`
+- **Stato:** rimandato a M6. Esiste solo la tabella `users`, ancora vuota; al suo posto c'è il token admin temporaneo (vedi `sources`).
 - **Responsabilità:** autenticazione, utenti e ruoli (`admin`, `user`). Per ogni richiesta risolve il **RequestContext**: `userId` e `role`.
 - **Possiede:** users, credenziali.
 
@@ -147,7 +151,7 @@ modules/<nome>/
   - `activateVersion(versionId)`: l'unico modo per rendere interrogabile una versione. Rifiuta versioni che non sono `ready`. Se attiva la v2, la v1 diventa `superseded` nella stessa transazione.
 - **Regole delle versioni (decise in M2):**
   - **Confronto con l'ultima versione non fallita.** Se l'ultima è `failed` e il contenuto è identico, nasce comunque una versione nuova: l'ingestion si ritenta da sola al crawl successivo. Una pagina che fallisce sempre per un motivo stabile (es. PDF corrotto) produce una versione fallita a ogni crawl: con un crawl a settimana è un costo piccolo e visibile.
-  - **Si tengono le ultime 10 versioni per pagina.** Un job di pulizia cancella righe e file delle più vecchie, ma solo se concluse (`superseded`, `failed`): mai quella attiva né una in elaborazione. Prima le righe, poi i file, così al massimo restano file orfani.
+  - **Si tengono le ultime 10 versioni per pagina.** La pulizia (`pruneOldVersions`, non ancora programmata: vedi sezione 8) cancella righe e file delle più vecchie, ma solo se concluse (`superseded`, `failed`): mai quella attiva né una in elaborazione. Prima le righe, poi i file, così al massimo restano file orfani.
   - **File nello storage:** bucket privato `pages`, chiave `<sourceId>/<versionId>.<html|pdf>`. L'HTML si salva dopo l'esecuzione del JavaScript, in UTF-8.
   - **Due registrazioni della stessa pagina in parallelo** sono serializzate dal lock sulla riga della pagina e dal ricontrollo dell'impronta nella transazione: nasce una sola versione.
   - **Pagine sparite:** `deleted_at` valorizzato, contenuti conservati; la pagina torna visibile se ricompare. Un crawl che non trova nessuna pagina non nasconde nulla, perché è quasi sempre un errore.
@@ -184,7 +188,7 @@ modules/<nome>/
     - Sedi e assegnazioni si sostituiscono in una transazione. Se il modello fallisce restano quelle vecchie. Le pagine nuove prendono subito la sede tra quelle note.
     - L'estrazione non è identica a ogni giro: per una sede appena fuori dal comune di cui porta il nome, il comune e l'altro nome si sono scambiati tra due esecuzioni. Il filtro li cerca entrambi, quindi il risultato non cambia.
 - **Possiede:** chunks, chunk_embeddings, embedding_indexes.
-- **Usa:** `documents` (legge la versione, aggiorna lo stato, chiama `activateVersion`), `platform/ai` e `platform/storage`.
+- **Usa:** `documents` (legge la versione, aggiorna lo stato, chiama `activateVersion`), `sources` (nome del ristorante, sedi), `platform/ai` e `platform/storage`.
 
 ### `retrieval`
 - **Responsabilità:** dense search (pgvector), sparse search (FTS), hybrid con Reciprocal Rank Fusion, reranking e filtri.
@@ -201,6 +205,11 @@ modules/<nome>/
   7. **limite per ristorante:** se la domanda non nomina un ristorante (`questionScope`, confronto sul nome senza parole come "ristorante" o "trattoria") e riguarda più siti, all'LLM vanno al massimo **3 chunk per ristorante**, e i 10 posti si danno a giri: prima il migliore di ognuno. Il limite vale già per i candidati (4 per ristorante, fino a 32 al reranker): applicato solo alla fine, i siti grandi avrebbero già escluso gli altri. Senza, "Dove posso mangiare a Pescara?" dava 9 chunk su 10 dello stesso sito;
   8. se l'indice attivo è di un modello diverso da quello della domanda, la ricerca si rifiuta: vettori di modelli diversi non sono confrontabili.
 - **Valutazione:** `bun run eval:retrieval` fa passare un set fisso di domande (`eval/retrieval/`) e confronta le quattro strategie (solo vettori, solo testo, ibrida, ibrida + rerank) con @1, @3, @10 e MRR. Le metriche si calcolano su quello che andrebbe all'LLM, dopo il taglio. Prima misura (2026-12-18), 20 domande con risposta e 5 senza sul sito della trattoria: ibrida + rerank @1 85%, @3 100%, MRR 0,92, in media 3,1 chunk all'LLM, nessun chunk per 5 domande senza risposta su 5; solo vettori @1 80%, MRR 0,87, sempre 10 chunk; mediana ~0,8 s a domanda. La valutazione cerca solo nel sito del set (`rootUrl`), perché le domande non nominano il ristorante; ripetuta con il filtro per sede (2026-12-22) dà gli stessi numeri. Cercando in tutti e tre i ristoranti @1 scende al 55%: non è un errore della ricerca, a quelle domande rispondono anche gli altri menu. Il set è piccolo e le domande sono state scritte guardando i chunk: i numeri sono un'indicazione, non una misura della qualità.
+- **Valutazione delle risposte (M7):** `bun run eval:chat` fa domande vere alla chat (`eval/chat/cases.json`, 49 casi sui 13 ristoranti: fatti, orari, elenchi, confronti, conversazioni, domande senza risposta) e ripete ogni caso 3 volte, perché lo stesso errore può comparire solo in alcune risposte. Una risposta è giusta se passa due esami:
+  1. **controlli del codice** (`apps/eval/checks.ts`): cosa deve esserci e cosa no. Trovano gli elenchi incompleti e i ristoranti fuori posto;
+  2. **modello giudice** (`apps/eval/judge.ts`, `JUDGE_MODEL`, Sonnet 5.6: più capace di chi risponde): confronta la risposta con lo stesso materiale dato alla chat e segnala dati inventati, contraddizioni e risposte fuori tema. Deve citare le parole esatte della risposta: se la citazione non c'è, la segnalazione si scarta.
+
+  Verifica del giudice (2026-12-23): 10 risposte sbagliate apposta su 10 riconosciute, nessun falso allarme su 10 corrette. Prima misura: 138 risposte giuste su 144 (96%), attesa mediana 2,7 s. Dopo la correzione degli orari (prompt v14): 146 su 147 con i soli controlli del codice; il giudice non è stato rifatto su tutto il set. Servono circa 2 $ di credito libero su OpenRouter: con meno, le chiamate in parallelo vengono rifiutate e il caso risulta "la chat non ha risposto". Le risposte attese vengono dai testi salvati dei siti: se un sito cambia vanno aggiornate.
 
 ### `chat`
 Un solo modulo, organizzato in due sottocartelle:
@@ -209,46 +218,44 @@ Un solo modulo, organizzato in due sottocartelle:
 - **Possiede:** conversations, messages, message_citations.
 - **Prompt:** template versionati nel repository (`chat/domain/prompts.ts`). Ogni messaggio registra l'id e la versione del prompt usato.
 - **Rotte (M5):** `POST /conversations`, `GET /conversations/:id`, `POST /conversations/:id/messages` (risposta in SSE). Fino a M6 servono il token admin temporaneo e `conversations.user_id` resta vuoto: ogni domanda costa chiamate a pagamento, quindi la chat non può essere aperta a chiunque.
-- **Schede delle sedi (prompt v9–v13):** nelle domande su più ristoranti il modello riceve la scheda di ogni sede (indirizzo, tipi di cucina, orari dei sette giorni, note), di tutte o solo di quelle della città nominata; se la domanda nomina un ristorante, solo le sue. Riceve anche data e ora, per "stasera". Senza schede "Quali ristoranti di pesce sono aperti la domenica?" non aveva risposta giusta: gli orari non erano tra i 10 estratti. Se la domanda chiede un giorno o un momento ("domenica", "lunedì sera", "adesso") o un tipo di cucina, è il codice a dividere le sedi in aperte, da verificare e chiuse (`askedTime`, `openAt`, `withAskedCuisine`): lasciato al modello, il confronto sbagliava con gli orari giusti davanti. Se si cerca un ristorante per tipo di cucina ("ristoranti di pesce", `asksVenueByCuisine`) anche la ricerca dei testi si limita alle sedi che lo dichiarano: un testo sugli orari di un ristorante abruzzese bastava a farlo comparire tra quelli di pesce. Per un piatto ("chi fa la frittura di pesce?") si cerca ovunque. I chiusi si elencano al modello solo se nessuno è aperto, se il ristorante è uno solo o se si cerca per tipo di cucina (v13): lì sono pochi, mentre in un elenco lungo li confondeva con gli aperti. Le schede costano circa 130 token a sede: con centinaia di sedi bisognerà filtrarle prima.
+- **Schede delle sedi (prompt v9–v14):** nelle domande su più ristoranti il modello riceve la scheda di ogni sede (indirizzo, tipi di cucina, orari dei sette giorni, note), di tutte o solo di quelle della città nominata; se la domanda nomina un ristorante, solo le sue. Riceve anche data e ora, per "stasera". Senza schede "Quali ristoranti di pesce sono aperti la domenica?" non aveva risposta giusta: gli orari non erano tra i 10 estratti. Se la domanda chiede un giorno o un momento ("domenica", "lunedì sera", "adesso") o un tipo di cucina, è il codice a dividere le sedi in aperte, da verificare e chiuse (`askedTime`, `openAt`, `withAskedCuisine`): lasciato al modello, il confronto sbagliava con gli orari giusti davanti. Se si cerca un ristorante per tipo di cucina ("ristoranti di pesce", `asksVenueByCuisine`) anche la ricerca dei testi si limita alle sedi che lo dichiarano: un testo sugli orari di un ristorante abruzzese bastava a farlo comparire tra quelli di pesce. Per un piatto ("chi fa la frittura di pesce?") si cerca ovunque. I chiusi si elencano al modello solo se nessuno è aperto, se il ristorante è uno solo o se si cerca per tipo di cucina (v13): lì sono pochi, mentre in un elenco lungo li confondeva con gli aperti. Chi chiede gli orari senza dire un giorno riceve tutta la settimana, chiusure comprese (v14). Le schede costano circa 130 token a sede: con centinaia di sedi bisognerà filtrarle prima.
 - **Sedi nella risposta (prompt v5–v8):** ogni estratto porta la sua sede, e se la domanda nomina una città il modello riceve anche l'elenco delle sedi corrispondenti con l'indirizzo. Senza elenco, "dove mangio a Pescara?" dimenticava le sedi i cui recapiti non erano tra i 10 estratti. Di una sede senza estratti dà solo nome e indirizzo (v6): prima diceva che il sito non era disponibile. Se la risposta riguarda più ristoranti, una riga per ognuno con solo quello che è stato chiesto (v7). Il modello vede solo una parte di ogni sito, quindi non può dire "il sito non indica" né dedurre un no da un dato mancante (v8).
 - **Come risponde a una domanda:**
   1. salva la domanda e la risposta vuota in `streaming` (seq consecutivi, lock sulla conversazione);
-  2. **riscrittura** (solo dal secondo messaggio): il modello trasforma l'ultima domanda e gli ultimi 6 messaggi in `{query, keywords, properNouns}` con output strutturato. Budget 2,5 s; se sfora o fallisce si cerca con la domanda più l'ultima domanda dell'utente (ripiego). Le risposte fallite o interrotte non entrano nello storico;
+  2. **riscrittura** (solo dal secondo messaggio): il modello trasforma l'ultima domanda e gli ultimi 6 messaggi in `{query, keywords, properNouns}` con output strutturato. Budget 2,5 s; se sfora o fallisce si cerca con la domanda più l'ultima domanda dell'utente (ripiego). La domanda riscritta serve alla ricerca e arriva anche al modello che risponde, accanto a quella originale: con il solo "e Taverna 12?" dopo una domanda sugli orari rispondeva soltanto per oggi. Le risposte fallite o interrotte non entrano nello storico;
   3. **ricerca** ibrida + rerank: vettori e reranker su `query`, ricerca testuale su query + parole chiave + nomi propri;
-  4. **risposta** in streaming: storico recente + messaggio con gli estratti (ristorante, intestazione, testo; niente numeri né URL) e la domanda. Il prompt (v3) chiede di rispondere solo dagli estratti, in modo naturale, senza nominare fonti né mettere riferimenti, e di iniziare con "Non trovo questa informazione…" quando mancano. Le risposte nello storico arrivano senza marker: quelle salvate con i prompt v1–v2 li contenevano, e il modello finiva per confrontare numeri vecchi con estratti nuovi. Se la ricerca non trova niente, il modello riceve "Estratti dai siti: nessuno";
+  4. **risposta** in streaming: storico recente + messaggio con data e ora, schede delle sedi, estratti (ristorante, sede, intestazione, testo; niente numeri né URL) e domanda. Il prompt chiede di rispondere solo da schede ed estratti, in modo naturale, senza nominare fonti né mettere riferimenti, e di iniziare con "Non trovo questa informazione…" quando mancano. Le risposte nello storico arrivano senza marker: quelle salvate con i prompt v1–v2 li contenevano, e il modello finiva per confrontare numeri vecchi con estratti nuovi. Se la ricerca non trova niente, il modello riceve "Testi dai siti: nessuno";
   5. **fonti:** sono le pagine degli estratti dati al modello, nell'ordine del ranking. Se il modello dice che l'informazione non c'è, o non ha scritto niente, la risposta non ha fonti;
   6. **salvataggio** a fine risposta, in una transazione: testo, stato, richiesta di ricerca, prompt, modelli, token, tempi di ogni passo e fonti (`message_citations`, con `marker` = posizione nel ranking). URL e intestazione si copiano, così la fonte resta leggibile anche dopo che il chunk sparisce (`chunk_id` diventa null).
 - **Pagina di prova:** `GET /chat` serve un unico file HTML (`apps/api/web/chat.html`, JavaScript senza build) per chattare dal browser e vedere la diagnosi di ogni risposta. Sta sulla stessa origine dell'API, quindi niente CORS; la pagina è pubblica, le rotte che chiama vogliono il token. Va sostituita da un frontend vero quando servirà.
 - **Eventi SSE:** `start` (id dei messaggi) → `sources` (richiesta di ricerca ed estratti dati al modello) → `delta` (pezzi di testo) → `done` (stato, pagine da mostrare come fonti, tempi).
 - **Errori:** client disconnesso → la generazione si annulla e si salva il testo fin lì come `interrupted`; errore del modello → `failed` con l'errore salvato; crash dell'API → la riconciliazione (ogni 5 minuti) segna `failed` le risposte ferme in `streaming` da più di 5 minuti.
 - **Modelli:** `anthropic/claude-haiku-5.5` sia per la riscrittura sia per la risposta (`REWRITE_MODEL`, `ANSWER_MODEL` nel `.env`), via OpenRouter con `data_collection: deny`. Haiku 5.5 su OpenRouter ragiona per default a livello `medium`; noi lo decidiamo per ogni chiamata. **Riscrittura:** spento (`reasoning: {enabled: false}`), perché ha un budget di 2,5 s. **Risposta:** `effort: low`, con `max_tokens` a 4.000 perché i token di ragionamento contano nel limite (con un limite basso si esaurivano prima di scrivere: risposta vuota). Misure del 22/12/2026 sull'elenco degli antipasti diviso su due pagine: completo 16 volte su 16 contro 34 su 40 senza ragionamento; in cambio il modello comincia a scrivere dopo 2,5–7,5 s invece di ~0,6 s. **Trascrizione dei PDF:** livello predefinito, lì conta la precisione e nessuno aspetta. Una risposta senza testo si salva come `failed`.
-- **Tempi misurati (2026-12-18, trattoria):** primo token in ~2,3 s alla prima domanda, ~3,4–3,8 s nei follow-up. Pesano la riscrittura strutturata (~1,2–2 s, contro ~0,5 s di una risposta semplice dello stesso modello) e l'embedding della domanda (~0,5–0,9 s). Il budget di 3 s al primo token si rispetta solo alla prima domanda: da rivedere in M7.
+- **Tempi attuali (2026-12-23, 147 risposte di `eval:chat`):** primo token dopo 3,5 s in mediana e 7,0 s al 95° percentile; ~2 s per un fatto singolo, ~4,8 s per elenchi e confronti, ~6,7 s nei follow-up. Il budget di 3 s non è rispettato: è il prezzo del ragionamento `low`, accettato dall'utente in cambio di elenchi completi.
+- **Tempi prima del ragionamento (2026-12-18, trattoria):** primo token in ~2,3 s alla prima domanda, ~3,4–3,8 s nei follow-up. Pesano la riscrittura strutturata (~1,2–2 s, contro ~0,5 s di una risposta semplice dello stesso modello) e l'embedding della domanda (~0,5–0,9 s).
 
 ## 4. Regole del codebase
 
 1. **Un modulo scrive solo sulle proprie tabelle.** Per cambiare lo stato di un altro modulo, ne chiama l'API pubblica (`index.ts`).
 2. **Eccezione motivata:** `retrieval` legge direttamente in SQL i chunk, le pagine e i siti, perché la hybrid search con i suoi filtri deve essere un'unica query efficiente. In cambio accettiamo l'accoppiamento allo schema: chi ne è proprietario deve tenerne conto quando lo modifica.
-3. **Nessuna dipendenza circolare tra moduli.** Da verificare automaticamente in CI con un tool di dependency linting.
+3. **Nessuna dipendenza circolare tra moduli.** Lo verifica dependency-cruiser (`bun run boundaries`, compreso in `bun run check`); una CI non c'è ancora.
 4. **`platform/` non conosce i moduli**: dipendono i moduli da `platform`, mai il contrario.
 5. **L'LLM vede solo contenuto valido:** versione attiva, pagina non eliminata, sito attivo. La garanzia è strutturale (filtro nella query), non affidata a un controllo successivo.
 
 ## 5. Grafo delle dipendenze
 
 ```
-            identity ◄──────────────────────────────┐
-                                                    │
- sources ───► documents ◄──── ingestion             │
-    ▲             ▲              ▲                  │
-    └─────────────┴── retrieval ─┘  (sola lettura)  │
-                          ▲                         │
-                        chat ───────────────────────┘
+ chat ──► retrieval ──► sources ──► documents
+   │                      ▲  ▲          ▲
+   └──────────────────────┘  │          │
+                         ingestion ─────┘
 ```
 
 - `sources → documents` (registra pagine e versioni)
-- `ingestion → documents` (stato delle versioni, attivazione)
-- `retrieval`: sola lettura SQL sulle tabelle di `ingestion`, `documents` e `sources`
-- `chat → retrieval`, `chat → identity`
-- Le route admin di `sources` usano `identity` per verificare il ruolo.
+- `ingestion → documents` (stato delle versioni, attivazione), `ingestion → sources` (nome del ristorante, sedi)
+- `retrieval → sources` (sedi e città nominate nella domanda); in più legge in SQL le tabelle di `ingestion`, `documents` e `sources`
+- `chat → retrieval`, `chat → sources` (giorno e orario chiesti, chi è aperto)
+- `identity` non è ancora usato: in M6 lo useranno l'hook di autenticazione e `chat`.
 
 ### Come parte l'ingestion senza creare un ciclo
 `ingestion` dipende da `documents`. Se fosse `documents` a chiamare `ingestion` quando arriva una nuova versione, avremmo un ciclo.
@@ -257,7 +264,7 @@ Un solo modulo, organizzato in due sottocartelle:
 ### Nuova versione: accodamento diretto + riconciliazione
 Salvare una pagina scaricata tocca tre sistemi (storage, Postgres, Redis), e solo Postgres è transazionale. L'affidabilità la otteniamo con l'ordine delle operazioni e con gli **stati espliciti** delle versioni:
 
-1. **Prima il file nello storage.** Se un passo successivo fallisce resta un file orfano, che un job di pulizia elimina. Un file orfano è innocuo; un record che punta a un file mancante no.
+1. **Prima il file nello storage.** Se un passo successivo fallisce resta un file orfano. Un file orfano è innocuo; un record che punta a un file mancante no.
 2. **Una sola transazione Postgres** scrive la pagina (se nuova) e la versione (`fetched`, chiave di storage, hash del contenuto). O si salva tutto, o niente.
 3. **Dopo il commit**, `documents` notifica l'evento `DocumentVersionFetched` e il job di ingestion viene accodato con `jobId = versionId` (BullMQ scarta i doppioni). Se l'accodamento fallisce si logga e si prosegue: ci pensa il passo 4.
 4. **Riconciliazione (soglie decise in M2):** un job periodico ogni 5 minuti.
@@ -279,7 +286,8 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 | Decisione | Esito | Perché |
 |---|---|---|
 | Fonte dei dati | crawling dei siti dei ristoranti a partire da un URL | Dominio concreto; il sync dei siti mette alla prova versioning e ingestion asincrona |
-| Conoscenza | **solo chunk e vettori**, nessun dato strutturato estratto | Tutto passa dal RAG; design più semplice |
+| Conoscenza | chunk e vettori; di strutturato solo le **schede delle sedi** (indirizzo, cucina, orari) | Design più semplice; le schede servono alle domande che confrontano tutti i ristoranti |
+| Chi è aperto | lo decide il codice dalle schede, non il modello | Con gli orari giusti davanti il modello sbagliava o saltava qualche ristorante |
 | Multi-tenancy | **nessuna**: una sola guida, ruoli `admin` e `user` | I contenuti sono pubblici; i tenant non servono al prodotto |
 | Runtime | Bun, senza API specifiche di Bun nel codice | Velocità e TypeScript nativo; resta possibile tornare a Node.js |
 | Database | Supabase come piattaforma; API e worker con connessione diretta tramite pooler (transaction), non `supabase-js` | Transazioni nel codice dei moduli, nessun passaggio HTTP nella chat, Data API chiusa |
@@ -296,6 +304,8 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 | Fonti della risposta | link alle pagine sotto la risposta, scelti dal sistema; niente numeri di citazione nel testo | Scelta dell'utente: testo più pulito; i numeri nello storico confondevano il modello. Contro: si mostrano tutte le pagine date al modello, anche quelle che non ha usato |
 | PDF (menu) | trascritti da un modello multimodale nell'ingestion, senza ripiego sul testo grezzo | Scelta dell'utente dopo la prova su un menu lungo: il testo grezzo abbinava prezzi sbagliati ai piatti. Nell'ingestion e non nel crawl: un errore rifà solo quel PDF, i PDF si elaborano in parallelo, il crawler resta senza modelli |
 | Sedi | ricavate da un modello dal sito; la ricerca filtra per città | Scelta dell'utente. Senza filtro le domande su una sede prendevano estratti delle altre |
+| Ragionamento nella risposta | `effort: low`; nessuno nella riscrittura | Scelta dell'utente: elenchi completi in cambio di qualche secondo di attesa |
+| Valutazione delle risposte | controlli del codice + modello giudice | Scelta dell'utente: il codice trova quello che manca, il giudice quello che è inventato o si contraddice |
 | Storico nella chat | ultimi 6 messaggi completati; nessun chunk delle risposte precedenti | Il follow-up è coperto dalla riscrittura, che rifà la ricerca; ripassare i vecchi chunk allungherebbe il prompt a ogni turno |
 | Chat e conversazioni | un modulo, due sottocartelle | Nessun altro consumatore oggi (YAGNI); il taglio resta facile |
 | Nuova versione → ingestion | file nello storage, transazione con la versione, accodamento dopo il commit; riconciliazione periodica degli stati bloccati | Meno pezzi dell'outbox e copre più guasti; recupero in minuti, accettabile per una guida aggiornata settimanalmente |
@@ -303,11 +313,24 @@ Garanzia: **at-least-once**, con un ritardo di recupero fino a qualche minuto ne
 
 ## 7. Limiti accettati
 
-- **Domande con vincoli precisi** («aperto dopo le 22», «sotto i 20 €»): con la sola ricerca semantica il risultato è *best effort*. L'embedding non confronta orari o prezzi, e se il chunk giusto non entra nei top-k l'LLM non lo vede. Lo misuriamo in M7 con domande di valutazione dedicate. Se serve, possiamo aggiungere metadata ai chunk senza cambiare l'architettura.
+- **Domande con vincoli precisi:** per giorno, pranzo, cena e "adesso" ci sono le schede. Per un'ora precisa («aperto dopo le 22») il modello legge gli orari dalle schede, senza un calcolo del codice. Per i **prezzi** («sotto i 20 €») il risultato resta *best effort*: l'embedding non confronta numeri, e se il chunk giusto non entra tra quelli scelti l'LLM non lo vede.
+- **Orari che il sito non dà:** la sede resta "da verificare". Anche "solo cena" senza ore non ha un campo nella scheda, sta nella nota.
 - **Contenuti che dipendono dalla data** (es. "Oggi, giovedì: 12:00–16:30" calcolato dal JavaScript del sito): l'impronta della pagina cambia a ogni crawl anche se il sito non è stato modificato, quindi nasce una versione in più a ogni riscansione. Lo accettiamo: costa poco (una pagina rielaborata a settimana per sito) e filtrare queste parti rischierebbe di nascondere anche un cambio di orario vero. Visto sul primo sito reale di prova.
-- **Contenuti in immagine** (menu fotografati, locandine): senza OCR non entrano nella conoscenza. Decidiamo in M2 se aggiungerlo.
+- **Contenuti in immagine** (menu fotografati, locandine): non entrano nella conoscenza. I menu in PDF invece sì: li legge un modello multimodale. I file oltre 20 MB si saltano.
 
-## 8. Punti aperti (da chiudere nelle milestone successive)
+## 8. Progettato ma non ancora costruito
 
-- **M3:** pagine aggiornate **durante** una re-indicizzazione dopo un cambio di modello. Scriviamo su entrambi gli indici o le accodiamo per il nuovo indice?
-- **M4 (chiuso):** con filtri selettivi l'indice HNSW poteva restituire meno di k risultati: si usa la scansione iterativa di pgvector (`hnsw.iterative_scan = relaxed_order`).
+- **M6, rimandata:** autenticazione e ruoli veri, gestione dei siti dall'interfaccia (pausa, rimozione, correzione a mano degli orari mancanti). Fino ad allora l'API si usa solo in locale con il token admin.
+- **Pulizia:** la cancellazione delle versioni oltre le ultime 10 è scritta (`pruneOldVersions`), ma nessun job periodico la chiama: oggi si tengono tutte. Anche i file orfani e i contenuti delle pagine sparite restano.
+- **Idempotency-Key:** la tabella c'è, nessuna rotta la usa.
+- **Database in produzione:** ruolo dedicato per l'applicazione e restrizioni di rete (sezione 1); in locale si usa l'utente `postgres`.
+- **Cambio di modello di embedding:** le tabelle lo permettono (`embedding_indexes`), la procedura no. Resta da decidere cosa fare delle pagine aggiornate **durante** la re-indicizzazione: scrivere su entrambi gli indici o accodarle per il nuovo?
+- **M7, il resto:** CI, metriche e tracing, deploy.
+
+## 9. Difetti noti (2026-12-23)
+
+- Nell'indice di un sito ci sono ancora pagine su privacy, cookie e condizioni di WhatsApp, nonostante l'esclusione delle pagine legali.
+- La legenda degli allergeni può finire in un chunk diverso dai piatti.
+- Per una sede c'è ancora un menu del 2024.
+- La riscrittura a volte trascina la città della domanda precedente ("e Taverna 12?" dopo un ristorante di Chieti diventa "Taverna 12 a Chieti").
+- Per un ristorante, a volte la risposta presenta come numero WhatsApp quello che il sito dà per informazioni.

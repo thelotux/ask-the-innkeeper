@@ -1,8 +1,8 @@
 # RAG Capstone — Production-Ready RAG System
 
 Progetto didattico: una **guida ai ristoranti interrogabile in linguaggio naturale**.
-La conoscenza arriva dal crawling dei siti web dei ristoranti e viene interrogata con un RAG (solo chunk e vettori),
-con risposte che citano le pagine di origine.
+La conoscenza arriva solo dal crawling dei siti dei ristoranti e viene interrogata con un RAG (chunk e vettori, più una scheda per sede con indirizzo, cucina e orari),
+con risposte che riportano le pagine da cui vengono. Oggi copre 13 ristoranti (21 sedi).
 
 Stack: TypeScript su Bun, Fastify, Supabase (PostgreSQL + pgvector + FTS, Storage), Drizzle ORM,
 Redis + BullMQ, Playwright per il crawling.
@@ -10,15 +10,15 @@ Monolite modulare con due processi (API server + worker).
 
 ## Milestone
 
-| Milestone | Obiettivo             | Stato                                                                          |
-| --------- | --------------------- | ------------------------------------------------------------------------------ |
-| M1        | System Design         | Completata                                                                     |
-| M2        | Document Ingestion    | Completata                                                                     |
-| M3        | Chunking & Embeddings | Completata                                                                     |
-| M4        | Retrieval             | Completata                                                                     |
-| M5        | Chat API              | In corso: conversazioni, riscrittura, risposta in SSE con le pagine di origine |
-| M6        | Knowledge Management  | —                                                                              |
-| M7        | Production Readiness  | —                                                                              |
+| Milestone | Obiettivo             | Stato                                |
+| --------- | --------------------- | ------------------------------------ |
+| M1        | System Design         | Completata                           |
+| M2        | Document Ingestion    | Completata                           |
+| M3        | Chunking & Embeddings | Completata                           |
+| M4        | Retrieval             | Completata                           |
+| M5        | Chat API              | Completata                           |
+| M6        | Knowledge Management  | Rimandata                            |
+| M7        | Production Readiness  | In corso: valutazione delle risposte |
 
 ## Documenti di design
 
@@ -56,7 +56,7 @@ Per chiedere il crawl di un sito da riga di comando (lo aggiunge se non c'è, al
 bun run request-crawl https://www.ristorante.it "Nome del ristorante"
 ```
 
-Il worker scarica le pagine, le salva come versioni e le pulisce in Markdown (file `.md` accanto all'originale nel bucket `pages`); poi divide il Markdown in chunk per sezione, calcola gli embedding con OpenRouter (`openai/text-embedding-3-small`) e attiva la versione. Serve `OPENROUTER_API_KEY` nel `.env` (vedi `.env.example`): senza, il worker non parte. Per vedere solo cosa prenderebbe il crawler, senza database né code: `bun run crawl <url>`.
+Il worker scarica le pagine, le salva come versioni e le pulisce in Markdown (file `.md` accanto all'originale nel bucket `pages`); poi divide il Markdown in chunk per sezione, calcola gli embedding con OpenRouter (`openai/text-embedding-3-small`) e attiva la versione. I menu in PDF li trascrive un modello. A sito finito, un modello ricava le sedi con indirizzo, cucina e orari. Serve `OPENROUTER_API_KEY` nel `.env` (vedi `.env.example`): senza, il worker non parte. Per vedere solo cosa prenderebbe il crawler, senza database né code: `bun run crawl <url>`.
 
 Per provare la ricerca e per confrontare le strategie sul set di valutazione (chiamate vere a OpenRouter):
 
@@ -65,6 +65,8 @@ bun run search "che vini avete?"     # --strategy dense|sparse|hybrid|hybrid-rer
 bun run reindex --all --dry-run        # che cosa cambierebbe rielaborando le pagine salvate (senza --dry-run lo fa)
 bun run extract-locations --all       # rifà le sedi dei ristoranti (il worker lo fa da solo)
 bun run eval:retrieval --details      # @1, @3, @10, MRR per strategia
+bun run eval:chat                     # risposte della chat: 49 casi × 3, ~2 minuti, ~1 $ (il giudice)
+bun run eval:chat --only elenchi --runs 1 --no-judge   # un gruppo di casi, solo i controlli del codice
 ```
 
 Per chattare dal browser, con l'API avviata (`bun src/apps/api/main.ts`), apri <http://127.0.0.1:3000/chat>, inserisci il token admin del `.env` (`ADMIN_API_TOKEN`) e salvalo. Sotto ogni risposta, "Da:" elenca le pagine del sito da cui viene e "Diagnosi" mostra la ricerca fatta (domanda originale, riscritta o ripiego), gli estratti dati al modello e i tempi di ogni passo. "Ferma" interrompe la risposta, che resta salvata come interrotta. La pagina è solo per i test in locale fino a M6: il token resta nel `localStorage` del browser.
@@ -109,11 +111,13 @@ Endpoint utili in locale:
 
 ```
 src/
-  apps/        # entrypoint: api/ (Fastify), worker/ (BullMQ)
+  apps/        # entrypoint: api/ (Fastify), worker/ (BullMQ); eval/ (controlli e giudice delle risposte)
   modules/     # moduli di dominio; ognuno ha il suo schema Drizzle in infra/schema.ts
   platform/    # infrastruttura condivisa: config, db, queue, osservabilità
 drizzle/       # migrazioni SQL (generate da drizzle-kit o scritte a mano)
 supabase/      # configurazione dello stack locale Supabase
+eval/          # domande di valutazione con le risposte attese (ricerca e chat)
+scripts/       # comandi da terminale: crawl, ricerca, rielaborazione, valutazione
 tests/         # test unitari e d'integrazione (bun test)
 ```
 
