@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "rag-capstone",
+      "name": "ask-the-innkeeper",
       "dependencies": {
         "@bull-board/api": "^9.14.0",
         "@bull-board/fastify": "^9.14.0",

@@ -1,4 +1,8 @@
-# RAG Capstone: a restaurant guide you can ask in plain language
+# Ask the Innkeeper
+
+> _"Chiedere all'oste se il vino è buono"_: asking the innkeeper whether the wine is good. An Italian saying for a question whose answer you can already guess.
+
+A restaurant guide you can ask in plain language. Like the innkeeper, it only knows what the restaurants say about themselves.
 
 A complete RAG system, from crawling to answer evaluation. It reads restaurant websites, keeps them up to date and answers questions such as "which seafood restaurants are open on Sunday?" **using only what those sites say**, listing the pages behind each answer.
 

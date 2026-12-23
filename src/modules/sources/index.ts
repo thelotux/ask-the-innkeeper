@@ -72,7 +72,7 @@ export { loadRobotsPolicy } from "./infra/robots";
 export { loadSitemapUrls } from "./infra/sitemap";
 
 /** Token the crawler identifies itself with: the one sites use in their robots.txt rules. */
-export const CRAWLER_USER_AGENT_TOKEN = "RagCapstoneBot";
+export const CRAWLER_USER_AGENT_TOKEN = "InnkeeperBot";
 export const CRAWLER_USER_AGENT = `Mozilla/5.0 (compatible; ${CRAWLER_USER_AGENT_TOKEN}/0.1)`;
 export {
   cleanOpeningHours,
