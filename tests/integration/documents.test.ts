@@ -6,7 +6,8 @@
  * the files).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
+import { runMaintenance } from "../../src/apps/worker/maintenance-worker";
 import {
   activateVersion,
   type DocumentsDeps,
@@ -24,6 +25,7 @@ import { documents, documentVersions } from "../../src/modules/documents/infra/s
 import { sources } from "../../src/modules/sources/infra/schema";
 import { loadEnv } from "../../src/platform/config/env";
 import { createDatabase } from "../../src/platform/db/client";
+import { createLogger } from "../../src/platform/observability/logger";
 import {
   createSupabaseFileStorage,
   type FileStorage,
@@ -306,11 +308,43 @@ describe("pulizia delle versioni vecchie", () => {
     await db.update(documents).set({ activeVersionId: ids[0] }).where(eq(documents.id, documentId));
     const v2Key = (await versionsOf(documentId))[1]?.storageKey ?? "";
 
-    const deleted = await pruneOldVersions(d, 3);
+    // Only this test's site: the other pages in the local database keep their versions.
+    const deleted = await pruneOldVersions(d, { keep: 3, sourceId });
 
     // The 3 most recent stay (v4, v5, v6), plus v1, which is active even though it is old.
     expect(deleted).toBe(2);
     expect((await versionsOf(documentId)).map((v) => v.versionNumber)).toEqual([1, 4, 5, 6]);
     await expect(storage.get(v2Key)).rejects.toThrow();
+  });
+
+  test("il giro giornaliero tiene le ultime 10 versioni", async () => {
+    const sourceId = await newSource();
+    const { deps: d } = deps();
+    let documentId = "";
+    for (let i = 1; i <= 12; i++) {
+      const v = await registerVersion(d, page(sourceId, `menu-${i}`));
+      if (v.outcome !== "created") throw new Error("attesa versione creata");
+      documentId = v.documentId;
+    }
+    // v1 is still waiting to be processed: it stays, even though it is the oldest.
+    await db
+      .update(documentVersions)
+      .set({ status: "superseded" })
+      .where(
+        and(eq(documentVersions.documentId, documentId), gt(documentVersions.versionNumber, 1)),
+      );
+
+    const result = await runMaintenance("prune", {
+      db,
+      storage,
+      logger: createLogger({ name: "test", level: "silent" }),
+      crawlQueue: { enqueueCrawl: async () => {} },
+      versionNotifier: d.notifier,
+    });
+
+    expect(result).toEqual({ versionsDeleted: expect.any(Number) });
+    expect((await versionsOf(documentId)).map((v) => v.versionNumber)).toEqual([
+      1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+    ]);
   });
 });

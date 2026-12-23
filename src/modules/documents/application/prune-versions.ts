@@ -13,12 +13,13 @@ export const VERSIONS_TO_KEEP = 10;
  * processed.
  * Rows first, then files: if deleting the files fails, only orphan files are left, never rows
  * pointing to missing files. Returns the number of versions deleted.
+ * With `sourceId` it only touches that site.
  */
 export async function pruneOldVersions(
   deps: Pick<DocumentsDeps, "db" | "storage" | "onWarning">,
-  keep: number = VERSIONS_TO_KEEP,
+  { keep = VERSIONS_TO_KEEP, sourceId }: { keep?: number; sourceId?: string } = {},
 ): Promise<number> {
-  const deleted = await deleteOldRows(deps.db, keep);
+  const deleted = await deleteOldRows(deps.db, keep, sourceId);
   if (deleted.length > 0) {
     await deps.storage
       .remove(deleted.flatMap((key) => [key, cleanTextKeyOf(key)]))
@@ -27,12 +28,13 @@ export async function pruneOldVersions(
   return deleted.length;
 }
 
-async function deleteOldRows(db: Db, keep: number): Promise<string[]> {
+async function deleteOldRows(db: Db, keep: number, sourceId?: string): Promise<string[]> {
   const rows = await db.execute<{ storage_key: string }>(sql`
     with ranked as (
       select id,
              row_number() over (partition by document_id order by version_number desc) as position
       from document_versions
+      ${sourceId ? sql`where source_id = ${sourceId}` : sql``}
     )
     delete from document_versions v
     using ranked r

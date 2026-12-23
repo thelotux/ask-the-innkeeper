@@ -124,7 +124,7 @@ modules/<name>/
   - respecting robots.txt and request rate limits;
   - downloading the pages, with a headless browser for JavaScript sites, and the linked files (PDF menus);
   - **detecting changes** through a content hash: a changed page becomes a new version, an unchanged page produces nothing, a missing page is marked as deleted;
-  - periodic recrawls (repeating BullMQ jobs).
+  - periodic recrawls and the daily clean-up of old versions (repeating BullMQ jobs).
 - **Owns:** sources (the sites), source_locations (the restaurants' locations), crawl_runs (the individual crawls).
 - **Uses:** `documents`, to register pages and new versions.
 - **Crawling rules (decided in M2):**
@@ -154,7 +154,7 @@ modules/<name>/
   - `activateVersion(versionId)`: the only way to make a version searchable. It rejects versions that are not `ready`. When it activates v2, v1 becomes `superseded` in the same transaction. If v2 is already active when v1 finishes late, v1 becomes `superseded` without ever being active.
 - **Version rules (decided in M2):**
   - **Comparison with the last version that has not failed.** If the last one is `failed` and the content is identical, a new version is still created: ingestion retries on its own at the next crawl. A page that always fails for a stable reason (e.g. a corrupt PDF) produces one failed version per crawl: at one crawl a week, that is a small and visible cost.
-  - **The last 10 versions of each page are kept.** The clean-up (`pruneOldVersions`, not scheduled yet: see section 8) deletes the rows and files of the older ones, but only if they are finished (`superseded`, `failed`): never the active one or one being processed. Rows first, then files, so at worst some orphan files are left.
+  - **The last 10 versions of each page are kept.** A daily job (`prune`, which calls `pruneOldVersions`) deletes the rows and files of the older ones, but only if they are finished (`superseded`, `failed`): never the active one or one being processed. Rows first, then files, so at worst some orphan files are left.
   - **Files in storage:** private bucket `pages`, key `<sourceId>/<versionId>.<html|pdf>`. HTML is saved after the JavaScript has run, in UTF-8.
   - **Two parallel registrations of the same page** are serialised by the lock on the page row and by checking the hash again inside the transaction: only one version is created.
   - **Missing pages:** `deleted_at` is set and the content is kept; the page becomes visible again if it comes back. A crawl that finds no pages hides nothing, because it is almost always an error.
@@ -329,7 +329,7 @@ Saving a downloaded page touches three systems (storage, Postgres, Redis), and o
    - CrawlRuns in `running` for more than **1 hour** (a crawl takes about twenty minutes at most): the worker died and BullMQ gave up, so they become `failed`. Without this the site would be blocked forever, because it allows only one open crawl. The updates in `runCrawl` only apply to a crawl that is still open, so a job that is still alive doesn't reopen a crawl closed as stuck.
    - Queueing again is safe: if a job with the same id is still waiting or running, nothing happens; if it has already finished (BullMQ keeps finished jobs for a few days and would ignore the id), it is removed and queued again.
 
-**Periodic recrawl (decided in M2):** an hourly job requests a crawl for the active sites whose latest crawl completed more than `crawl_interval_hours` ago, or **failed more than 24 hours ago** (or the interval, if shorter): a failing site is not repeated at every round, but it doesn't wait a week either. The two periodic jobs are **BullMQ job schedulers** in the `maintenance` queue: they live in Redis, so even with several workers each round runs only once.
+**Periodic recrawl (decided in M2):** an hourly job requests a crawl for the active sites whose latest crawl completed more than `crawl_interval_hours` ago, or **failed more than 24 hours ago** (or the interval, if shorter): a failing site is not repeated at every round, but it doesn't wait a week either. The periodic jobs (recrawl, reconciliation, clean-up of old versions) are **BullMQ job schedulers** in the `maintenance` queue: they live in Redis, so even with several workers each round runs only once.
 
 `documents` knows neither `ingestion` nor BullMQ: it defines the event and an interface to publish it; `apps/worker` connects it to the `ingestion` queue.
 
@@ -377,7 +377,7 @@ Guarantee: **at-least-once**, with a recovery delay of a few minutes in the rare
 ## 8. Designed but not built yet
 
 - **M6, postponed:** real authentication and roles, managing the sites from an interface (pausing, removing, filling in missing hours by hand). Until then the API is only used locally, with the admin token.
-- **Clean-up:** deleting versions beyond the last 10 is written (`pruneOldVersions`), but no periodic job calls it: today they are all kept. Orphan files and the content of missing pages also stay.
+- **Clean-up of the rest:** old versions are deleted every day, but orphan files and the content of missing pages stay.
 - **Idempotency-Key:** the table is there, no route uses it.
 - **Production database:** a dedicated role for the application and network restrictions (section 1); locally the `postgres` user is used.
 - **Changing the embedding model:** the tables allow it (`embedding_indexes`), the procedure doesn't exist. Still to decide: what to do with pages updated **during** the re-indexing, write to both indexes or queue them for the new one?

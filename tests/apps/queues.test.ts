@@ -2,7 +2,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { Worker } from "bullmq";
 import IORedis from "ioredis";
-import { crawlQueueOf, createQueues, QUEUE_NAMES } from "../../src/apps/queues";
+import {
+  crawlQueueOf,
+  createQueues,
+  QUEUE_NAMES,
+  upsertMaintenanceSchedules,
+} from "../../src/apps/queues";
 
 const prefix = `test-${crypto.randomUUID().slice(0, 8)}`;
 const connection = new IORedis("redis://127.0.0.1:6379", { maxRetriesPerRequest: null });
@@ -44,4 +49,13 @@ describe("accodamento dei crawl", () => {
     await crawlQueue.enqueueCrawl({ crawlRunId });
     expect(await (await queues.crawl.getJob(crawlRunId))?.getState()).toBe("waiting");
   });
+});
+
+test("i lavori periodici: un riavvio non li duplica e non ne sposta l'orario", async () => {
+  await upsertMaintenanceSchedules(queues);
+  const before = await queues.maintenance.getJobSchedulers();
+  await upsertMaintenanceSchedules(queues);
+  const after = await queues.maintenance.getJobSchedulers();
+  expect(before.map((s) => s.name).sort()).toEqual(["prune", "reconcile", "recrawl"]);
+  expect(after.map((s) => [s.name, s.next])).toEqual(before.map((s) => [s.name, s.next]));
 });

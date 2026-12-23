@@ -1,8 +1,9 @@
 import { failStaleStreamingMessages } from "@modules/chat";
-import { renotifyStaleVersions, type VersionNotifier } from "@modules/documents";
+import { pruneOldVersions, renotifyStaleVersions, type VersionNotifier } from "@modules/documents";
 import { type CrawlQueue, reconcileCrawls, requestDueRecrawls } from "@modules/sources";
 import type { Db } from "@platform/db/client";
 import type { Logger } from "@platform/observability/logger";
+import type { FileStorage } from "@platform/storage/file-storage";
 import { Worker } from "bullmq";
 import type IORedis from "ioredis";
 import { type MaintenanceJobName, QUEUE_NAMES } from "../queues";
@@ -11,6 +12,7 @@ export interface MaintenanceWorkerDeps {
   connection: IORedis;
   logger: Logger;
   db: Db;
+  storage: FileStorage;
   crawlQueue: CrawlQueue;
   versionNotifier: VersionNotifier;
 }
@@ -46,6 +48,10 @@ export async function runMaintenance(
         messagesFailed,
       };
     }
+    case "prune":
+      return {
+        versionsDeleted: await pruneOldVersions({ db: deps.db, storage: deps.storage, onWarning }),
+      };
   }
 }
 

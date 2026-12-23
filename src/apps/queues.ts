@@ -24,7 +24,7 @@ export interface LocationsJob {
   sourceId: string;
 }
 /** Periodic worker jobs: the name says which one (see MAINTENANCE_SCHEDULES). */
-export type MaintenanceJobName = "recrawl" | "reconcile";
+export type MaintenanceJobName = "recrawl" | "reconcile" | "prune";
 
 export interface Queues {
   crawl: Queue<CrawlJob>;
@@ -99,6 +99,7 @@ export function createQueues(connection: IORedis, options: { prefix?: string } =
 export const MAINTENANCE_SCHEDULES: Record<MaintenanceJobName, number> = {
   recrawl: 60 * 60 * 1000,
   reconcile: 5 * 60 * 1000,
+  prune: 24 * 60 * 60 * 1000,
 };
 
 /**

@@ -113,6 +113,7 @@ rewrite → query embedding → hybrid search + RRF → reranking → first toke
 | Model runs out of tokens | partial text saved as `interrupted` | Half a list must not look complete |
 | Server crash during streaming | a job marks expired `streaming` messages as `failed` | No message stuck forever |
 | Page unchanged at a recrawl | no new version | No needless embedding costs |
+| Old versions | a daily job keeps the last 10 per page | Enough to go back or see what changed, without growing forever |
 
 ## Points closed in M5
 

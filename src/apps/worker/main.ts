@@ -28,7 +28,7 @@ import { createMaintenanceWorker } from "./maintenance-worker";
 /**
  * Worker process: runs the modules' jobs.
  * Site crawls, page ingestion (cleaning, chunks, embeddings, activation), restaurant location
- * extraction, periodic recrawls and reconciliation.
+ * extraction, periodic recrawls, reconciliation and the clean-up of old versions.
  */
 const env = loadEnv();
 const aiEnv = loadAiEnv();
@@ -114,6 +114,7 @@ const maintenanceWorker = createMaintenanceWorker({
   connection: blockingRedis,
   logger,
   db: database.db,
+  storage,
   crawlQueue: crawlQueueOf(queues),
   versionNotifier,
 });
