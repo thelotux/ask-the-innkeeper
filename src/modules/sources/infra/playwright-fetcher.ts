@@ -145,6 +145,12 @@ export async function createPlaywrightFetcher(
     }
   }
 
+  const isBrowserGone = (error: unknown) =>
+    // No current browser: it was closed on purpose, with close().
+    current !== undefined &&
+    (!current.browser.isConnected() ||
+      /browser has been closed|Target crashed|Page crashed/.test((error as Error).message));
+
   async function fetchHtmlInTime(url: string, attemptsLeft = 1): Promise<FetchedPage> {
     let settled = false;
     try {
@@ -157,10 +163,10 @@ export async function createPlaywrightFetcher(
         "pagina",
       );
     } catch (error) {
-      // Limit reached with the page still in progress: the browser isn't responding, so open
-      // another one.
-      // The hang is intermittent: retry once with the new browser.
-      if (settled) throw error;
+      // Two cases call for another browser: the limit was reached with the page still in progress
+      // (the browser isn't responding), or the browser died. Any other error is about the page.
+      // Both are intermittent: retry once with the new browser.
+      if (settled && !isBrowserGone(error)) throw error;
       await discard();
       if (attemptsLeft <= 0) throw error;
       return fetchHtmlInTime(url, attemptsLeft - 1);
