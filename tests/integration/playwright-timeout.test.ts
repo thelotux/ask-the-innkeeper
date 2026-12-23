@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createPlaywrightFetcher } from "@modules/sources";
+import { type Browser, chromium } from "playwright";
 
 let server: Server;
 let root: string;
@@ -57,4 +58,23 @@ test("se il browser muore a metà pagina se ne apre un altro e si riprova", asyn
   } finally {
     await fetcher.close();
   }
+}, 30_000);
+
+test("se il browser non parte entro il limite si riprova una volta, poi il crawl fallisce", async () => {
+  const never = () => new Promise<Browser>(() => {});
+  let launches = 0;
+  const fetcher = await createPlaywrightFetcher({
+    userAgent: "test",
+    settleTimeoutMs: 500,
+    launchTimeoutMs: 5_000,
+    launch: () => (++launches === 1 ? never() : chromium.launch()),
+  });
+  try {
+    expect(launches).toBe(2);
+    expect(await fetcher.fetch(`${root}/menu`)).toMatchObject({ kind: "html", title: "Ok" });
+  } finally {
+    await fetcher.close();
+  }
+  const stuck = createPlaywrightFetcher({ userAgent: "test", launchTimeoutMs: 50, launch: never });
+  await expect(stuck).rejects.toThrow("avvio del browser: nessuna risposta entro 50");
 }, 30_000);

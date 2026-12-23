@@ -12,8 +12,12 @@ export interface PlaywrightFetcherOptions {
   settleTimeoutMs?: number;
   /** Maximum total time for a page, from opening it to reading its content. */
   pageTimeoutMs?: number;
+  /** Maximum time to start the browser. */
+  launchTimeoutMs?: number;
   /** Larger files are discarded. */
   maxBytes?: number;
+  /** How to start the browser (default: headless Chromium). Tests use their own. */
+  launch?: () => Promise<Browser>;
 }
 
 /** Resources not needed to read the text: blocking them makes loading much faster. */
@@ -35,27 +39,44 @@ export async function createPlaywrightFetcher(
   const navigationTimeoutMs = options.navigationTimeoutMs ?? 30_000;
   const settleTimeoutMs = options.settleTimeoutMs ?? 5_000;
   const pageTimeoutMs = options.pageTimeoutMs ?? navigationTimeoutMs + settleTimeoutMs + 15_000;
+  const launchTimeoutMs = options.launchTimeoutMs ?? 20_000;
   const maxBytes = options.maxBytes ?? 20_000_000;
 
   // By default Playwright installs its own SIGINT/SIGTERM/SIGHUP handlers, which end the process
   // before our orderly shutdown (and the worker doesn't wait for the running crawl).
   // The process manages its own shutdown; the browser is closed with close().
-  async function open(): Promise<{ browser: Browser; context: BrowserContext }> {
-    const browser = await chromium.launch({
-      handleSIGINT: false,
-      handleSIGTERM: false,
-      handleSIGHUP: false,
-    });
-    const context = await browser.newContext({ userAgent: options.userAgent });
-    await context.route("**/*", (route) =>
-      BLOCKED_RESOURCES.has(route.request().resourceType()) ? route.abort() : route.continue(),
-    );
-    return { browser, context };
+  const launch =
+    options.launch ??
+    (() => chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false }));
+
+  // On Bun, Playwright sometimes loses a browser response and the wait (including the ones for
+  // starting and closing it) never ends: the crawl would hang and occupy a worker slot.
+  // So every wait has a limit, and a browser that doesn't respond is replaced.
+  async function open(attemptsLeft = 1): Promise<{ browser: Browser; context: BrowserContext }> {
+    const launched = launch();
+    try {
+      return await withTimeout(
+        async () => {
+          const browser = await launched;
+          const context = await browser.newContext({ userAgent: options.userAgent });
+          await context.route("**/*", (route) =>
+            BLOCKED_RESOURCES.has(route.request().resourceType())
+              ? route.abort()
+              : route.continue(),
+          );
+          return { browser, context };
+        },
+        launchTimeoutMs,
+        "avvio del browser",
+      );
+    } catch (error) {
+      // If it starts later, nobody will use it: close it.
+      launched.then((browser) => browser.close()).catch(() => {});
+      if (attemptsLeft <= 0) throw error;
+      return open(attemptsLeft - 1);
+    }
   }
 
-  // On Bun, Playwright sometimes loses a browser response and the wait (including the one in
-  // close()) never ends: the crawl would hang and occupy a worker slot.
-  // So every wait has a limit, and a browser that doesn't respond is replaced.
   let current: { browser: Browser; context: BrowserContext } | undefined = await open();
   const discard = async () => {
     const old = current;

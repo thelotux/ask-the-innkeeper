@@ -41,6 +41,8 @@ Support status (checked in the official docs, 2026-12-16):
 
 **Smoke test (2026-12-16): passed.** Fastify, BullMQ (with ioredis), Playwright and Postgres with pgvector work together on Bun 1.3.5. Details and lessons in [spikes/bun-stack](../../spikes/bun-stack/README.md).
 
+**Bun 1.5.0 (2026-12-23):** with 1.3.5 the browser sometimes never started: 6 launches out of 331, three at a time, with a `Failed to connect` error from Bun's `child_process`. It also seems to be why a CI run hung. With 1.5.0, no hangs in 477 launches.
+
 ### Database: Supabase, with a direct connection
 **Supabase is the platform:** Postgres with pgvector and full-text search, Storage for the downloaded files, Studio to inspect the data. Locally, its CLI starts everything in Docker. Redis is separate, for BullMQ.
 
@@ -133,7 +135,7 @@ modules/<name>/
   - **Only information about the restaurant:** default exclusions on the path (blogs, news, CMS archives, dates in URLs except `/wp-content/uploads/`, technical areas, legal pages such as cookies, privacy, terms and conditions), and article sitemaps are skipped. Each site has `exclude_patterns` and `include_patterns` set by the admin; inclusions win, for example to re-enable a news section that contains the opening hours.
   - **Good manners:** robots.txt following RFC 9309 (missing = everything allowed; unreachable or 5xx error = no crawl), the target of a redirect checked against the same rules, one request at a time per site with a pause of at least 1 s (more if robots.txt asks for it, up to 10 s), user agent `InnkeeperBot`.
   - **Same site:** `www.x.it` and `x.it` match; subdomains (e.g. `prenota.x.it`) don't.
-  - **Bounded waits:** on Bun, Playwright sometimes loses a browser response and waits forever, even while closing (seen on 3 sites out of 10; the same sites worked when retried on their own). Each page has a maximum time of 50 s, then it is retried once with a new browser. The same happens if the browser dies while loading a page (seen once in CI); closing waits 10 s at most. A crawl that doesn't download a single page is `failed`.
+  - **Bounded waits:** on Bun, Playwright sometimes loses a browser response and waits forever, even while starting or closing (seen on 3 sites out of 10; the same sites worked when retried on their own). Each page has a maximum time of 50 s, then it is retried once with a new browser. The same happens if the browser dies while loading a page (seen once in CI). Starting the browser has a limit of 20 s and one retry; closing waits 10 s at most. A crawl that doesn't download a single page is `failed`.
   - **Content hash:** of the visible text for HTML, of the bytes for PDFs. Pages are saved in UTF-8 whatever the original encoding was.
   - **Missing pages:** only after a crawl that completed, was not truncated by the page limit and found at least one page; otherwise a page that wasn't visited would look removed. Only 404 and 410 say that a page no longer exists. If even one page fails for a temporary error (timeout, 5xx), only the 404 and 410 pages are hidden: the pages linked only from the failed one were never visited. The cost: while a page keeps failing, removed pages with no 404 stay visible.
 - **Adding a site (decided in M2):** `POST /sources` → `createSource` (see Scenario A in [Data flow](03-data-flow.md)). Validation: http(s) URL (a domain without a scheme is taken as https), crawl rules that compile, recrawl interval from 1 hour to 1 year. The unique constraint on `site_key` blocks duplicates, even with simultaneous requests.

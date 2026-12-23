@@ -46,7 +46,7 @@ The judge is a stronger model that compares each answer with the source material
 
 ## Getting started
 
-You need Bun (tested with 1.3.5), Docker running, and an [OpenRouter](https://openrouter.ai) key with some credit.
+You need Bun 1.5.0 or later (with 1.3.5 the crawler's browser sometimes hangs at startup), Docker running, and an [OpenRouter](https://openrouter.ai) key with some credit.
 
 1. Install the dependencies and the browser used for crawling:
 
