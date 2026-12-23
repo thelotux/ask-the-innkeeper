@@ -33,7 +33,34 @@ Worker: reconciliation (every 5 min) ──► requeues `queued` CrawlRuns and s
 
 **Errors:** a page that can't be downloaded doesn't stop the crawl: it is recorded in the CrawlRun. A failed ingestion is retried with backoff; after the last attempt the version becomes `failed` and the job ends up among BullMQ's failed jobs, where it can be inspected and retried.
 
+### Life of a page version
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> fetched: page is new or changed
+    fetched --> processing
+    processing --> ready: chunks and embeddings saved
+    ready --> active: searchable
+    active --> superseded: a newer version is active
+    ready --> superseded: a newer version got there first
+    processing --> failed: no attempts left
+```
+
+Only `active` versions can be searched, at most one per page. If a new version fails, the old one stays active.
+
 ## Scenario B — The chat
+
+```mermaid
+flowchart LR
+    Q[Question] --> R["Rewrite<br/>follow-ups only"]
+    R --> F["Code reads the city,<br/>restaurant, cuisine and day"]
+    F --> V["Vector search<br/>top 40"] --> U["Rank fusion"]
+    F --> T["Full-text search<br/>top 40"] --> U
+    U --> K["Reranking<br/>at most 10 excerpts"] --> W["A model writes<br/>the answer"]
+    F -->|"location cards: who is open"| W
+    W --> A["Streamed answer<br/>with its source pages"]
+```
 
 ```
 User ──POST /conversations/:id/messages──► API

@@ -33,6 +33,25 @@ Design choices worth a look:
 - **Code works out who is open** from the location cards. The model only writes the answer.
 - **When a site doesn't say something, the answer admits it** instead of guessing.
 
+### Job queues
+
+```mermaid
+flowchart LR
+    A([Site added]) --> C[["crawl<br/>one job per site"]]
+    C --> I[["ingestion<br/>one job per page"]]
+    I --> L[["locations<br/>one job per site"]]
+    L --> R([Ready for questions])
+```
+
+Each page can be searched as soon as its own ingestion is done; `locations` then adds addresses, cuisine and opening hours. More detail in [Data flow](docs/m1/03-data-flow.md).
+
+| Queue         | What a job does                                               | When                                                                                       |
+| ------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `crawl`       | visits a site with a headless browser and saves what changed  | a site is added or due for a new visit                                                     |
+| `ingestion`   | cleans a page, splits it into chunks, computes the embeddings | a page is new or has changed                                                               |
+| `locations`   | a model extracts addresses, cuisine and opening hours         | all the site's pages are processed                                                         |
+| `maintenance` | keeps the other queues and the data in order                  | every 5 minutes: lost jobs; every hour: sites to visit again; every day: old page versions |
+
 ## Measured results
 
 | What                                     | Result                              | How                                                         |
