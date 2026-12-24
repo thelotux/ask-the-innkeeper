@@ -340,6 +340,7 @@ describe("pulizia delle versioni vecchie", () => {
       logger: createLogger({ name: "test", level: "silent" }),
       crawlQueue: { enqueueCrawl: async () => {} },
       versionNotifier: d.notifier,
+      locations: { recover: async () => false },
     });
 
     expect(result).toEqual({ versionsDeleted: expect.any(Number) });

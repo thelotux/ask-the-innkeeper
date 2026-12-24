@@ -1,4 +1,5 @@
 import { hasPendingVersions } from "@modules/documents";
+import { sitesWithStaleLocations } from "@modules/ingestion";
 import { locationsState } from "@modules/sources";
 import type { Db } from "@platform/db/client";
 import type { LocationsQueue } from "../queues";
@@ -13,7 +14,7 @@ import type { LocationsQueue } from "../queues";
  * `changed: false` (a crawl with nothing new) only queues if the site has never had locations.
  */
 export async function enqueueLocationsWhenIdle(
-  deps: { db: Db; locations: LocationsQueue },
+  deps: { db: Db; locations: Pick<LocationsQueue, "enqueue"> },
   sourceId: string,
   options: { changed: boolean },
 ): Promise<boolean> {
@@ -22,4 +23,21 @@ export async function enqueueLocationsWhenIdle(
   if (await hasPendingVersions(deps.db, sourceId)) return false;
   await deps.locations.enqueue(sourceId);
   return true;
+}
+
+/**
+ * Queues the extractions that `enqueueLocationsWhenIdle` missed: it is only called after a page or
+ * a crawl succeeds, so if the last one fails nobody calls it. Returns how many were queued.
+ */
+export async function recoverMissedLocations(deps: {
+  db: Db;
+  locations: Pick<LocationsQueue, "recover">;
+}): Promise<number> {
+  let recovered = 0;
+  for (const sourceId of await sitesWithStaleLocations(deps.db)) {
+    const { crawlOpen } = await locationsState(deps.db, sourceId);
+    if (crawlOpen || (await hasPendingVersions(deps.db, sourceId))) continue;
+    if (await deps.locations.recover(sourceId)) recovered++;
+  }
+  return recovered;
 }

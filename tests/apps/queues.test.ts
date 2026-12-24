@@ -1,10 +1,11 @@
 /** Enqueueing with a deterministic jobId, on a real Redis but with its own prefix. */
 import { afterAll, describe, expect, test } from "bun:test";
-import { Worker } from "bullmq";
+import { UnrecoverableError, Worker } from "bullmq";
 import IORedis from "ioredis";
 import {
   crawlQueueOf,
   createQueues,
+  locationsQueueOf,
   QUEUE_NAMES,
   upsertMaintenanceSchedules,
 } from "../../src/apps/queues";
@@ -15,11 +16,35 @@ const queues = createQueues(connection, { prefix });
 const crawlQueue = crawlQueueOf(queues);
 
 afterAll(async () => {
-  for (const queue of [queues.crawl, queues.ingestion, queues.maintenance]) {
+  for (const queue of [queues.crawl, queues.ingestion, queues.maintenance, queues.locations]) {
     await queue.obliterate({ force: true });
   }
   await queues.close();
   await connection.quit();
+});
+
+test("il recupero delle sedi non ripete un'estrazione già fallita", async () => {
+  const locations = locationsQueueOf(queues);
+  const sourceId = crypto.randomUUID();
+  expect(await locations.recover(sourceId)).toBe(true);
+  expect(await locations.recover(sourceId)).toBe(false);
+
+  const workerConnection = new IORedis("redis://127.0.0.1:6379", { maxRetriesPerRequest: null });
+  const worker = new Worker(
+    QUEUE_NAMES.locations,
+    async () => {
+      throw new UnrecoverableError("modello non disponibile");
+    },
+    { connection: workerConnection, prefix },
+  );
+  await new Promise<void>((resolve) => worker.once("failed", () => resolve()));
+  await worker.close();
+  await workerConnection.quit();
+
+  expect(await locations.recover(sourceId)).toBe(false);
+  // New pages are a new reason to try.
+  await locations.enqueue(sourceId);
+  expect(await (await queues.locations.getJob(sourceId))?.getState()).toBe("waiting");
 });
 
 describe("accodamento dei crawl", () => {

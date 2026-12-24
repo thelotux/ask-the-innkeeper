@@ -109,7 +109,8 @@ async function siteWith(pages: Record<string, string>, name = "Osteria di prova"
 const MENU = `<h1>Menu</h1>
 <h2>Vini</h2><p>Montepulciano d'Abruzzo rosso 18 euro. Trebbiano bianco 16 euro.</p>
 <h2>Antipasti</h2><p>Pizza fritta con ventricina 4 euro. Arrosticini di pecora 1 euro al pezzo.</p>`;
-const OLIO = "<h1>Olio</h1><p>Olio extravergine di oliva in bottiglia, etichetta verde, Chieti.</p>";
+const OLIO =
+  "<h1>Olio</h1><p>Olio extravergine di oliva in bottiglia, etichetta verde, Chieti.</p>";
 
 const noPdfReader: PdfReader = {
   model: "lettore-finto",

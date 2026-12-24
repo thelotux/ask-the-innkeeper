@@ -6,7 +6,8 @@ import type { Logger } from "@platform/observability/logger";
 import type { FileStorage } from "@platform/storage/file-storage";
 import { Worker } from "bullmq";
 import type IORedis from "ioredis";
-import { type MaintenanceJobName, QUEUE_NAMES } from "../queues";
+import { type LocationsQueue, type MaintenanceJobName, QUEUE_NAMES } from "../queues";
+import { recoverMissedLocations } from "./locations-trigger";
 
 export interface MaintenanceWorkerDeps {
   connection: IORedis;
@@ -15,6 +16,7 @@ export interface MaintenanceWorkerDeps {
   storage: FileStorage;
   crawlQueue: CrawlQueue;
   versionNotifier: VersionNotifier;
+  locations: Pick<LocationsQueue, "recover">;
 }
 
 /** Runs one round of a periodic job. Kept apart from the Worker so tests can call it. */
@@ -41,11 +43,13 @@ export async function runMaintenance(
       });
       // Chat answers left in `streaming` by an API crash become `failed`.
       const messagesFailed = await failStaleStreamingMessages(deps.db);
+      const locationsRequeued = await recoverMissedLocations(deps);
       return {
         crawlsFailed: crawls.failed.length,
         crawlsRequeued: crawls.requeued.length,
         versionsRenotified: versions.length,
         messagesFailed,
+        locationsRequeued,
       };
     }
     case "prune":

@@ -16,6 +16,7 @@ import {
   createPlaywrightFetcher,
   loadRobotsPolicy,
   loadSitemapUrls,
+  startPublicProxy,
 } from "../src/modules/sources";
 
 const args = process.argv.slice(2);
@@ -45,8 +46,10 @@ function fileName(page: CrawledPage, index: number): string {
   return `${String(index).padStart(2, "0")}-${name.endsWith(ext) ? name : `${name}${ext}`}`;
 }
 
-const http = createHttpTextClient({ userAgent: CRAWLER_USER_AGENT });
-const fetcher = await createPlaywrightFetcher({ userAgent: CRAWLER_USER_AGENT });
+const proxy = await startPublicProxy();
+const network = { userAgent: CRAWLER_USER_AGENT, proxyUrl: proxy.url };
+const http = createHttpTextClient(network);
+const fetcher = await createPlaywrightFetcher(network);
 const started = Date.now();
 const rows: string[] = [];
 
@@ -89,4 +92,5 @@ try {
   await writeFile(join(outputDir, "_report.txt"), [...rows, ...summary].join("\n"));
 } finally {
   await fetcher.close();
+  await proxy.close();
 }

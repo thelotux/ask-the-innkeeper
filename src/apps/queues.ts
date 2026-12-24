@@ -118,14 +118,20 @@ export async function upsertMaintenanceSchedules(queues: Queues): Promise<void> 
  * few days and would ignore an existing id), it removes the job and queues it again. This happens
  * when reconciliation finds work in the database that the job never completed.
  */
-async function addOrReplaceFinished(queue: Queue, jobId: string, add: () => Promise<unknown>) {
+async function addOrReplaceFinished(
+  queue: Queue,
+  jobId: string,
+  add: () => Promise<unknown>,
+  replaceable: readonly string[] = ["completed", "failed"],
+): Promise<boolean> {
   const existing = await queue.getJob(jobId);
   if (existing) {
     const state = await existing.getState();
-    if (state !== "completed" && state !== "failed") return;
+    if (!replaceable.includes(state)) return false;
     await existing.remove();
   }
   await add();
+  return true;
 }
 
 /** `jobId = crawlRunId`: the same crawl queued twice is still a single job. */
@@ -152,19 +158,26 @@ export function ingestionNotifierOf(queues: Queues): VersionNotifier {
 
 export interface LocationsQueue {
   enqueue(sourceId: string): Promise<void>;
+  /**
+   * For periodic recovery: doesn't repeat an extraction that failed on every attempt, which would
+   * call the model again on each round. Returns whether a job was added.
+   */
+  recover(sourceId: string): Promise<boolean>;
 }
 
 /**
  * `jobId = sourceId`: if the site's extraction is already queued, no second one is added.
- * An extraction already running is not repeated: pages finished in the meantime were already
- * assigned using the known locations, and the next crawl redoes everything.
+ * An extraction already running is not repeated here: if pages finish in the meantime,
+ * reconciliation queues another one (see recoverMissedLocations).
  */
 export function locationsQueueOf(queues: Queues): LocationsQueue {
+  const add = (sourceId: string) =>
+    queues.locations.add("extract", { sourceId }, { jobId: sourceId });
   return {
     async enqueue(sourceId) {
-      await addOrReplaceFinished(queues.locations, sourceId, () =>
-        queues.locations.add("extract", { sourceId }, { jobId: sourceId }),
-      );
+      await addOrReplaceFinished(queues.locations, sourceId, () => add(sourceId));
     },
+    recover: (sourceId) =>
+      addOrReplaceFinished(queues.locations, sourceId, () => add(sourceId), ["completed"]),
   };
 }

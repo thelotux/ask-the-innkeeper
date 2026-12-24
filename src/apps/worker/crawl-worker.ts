@@ -20,13 +20,16 @@ export interface CrawlWorkerDeps {
   documents: DocumentsDeps;
   /** Where to queue location extraction once the site's crawl and ingestion are finished. */
   locations: LocationsQueue;
+  /** Proxy that keeps the crawler away from internal addresses (see `startPublicProxy`). */
+  proxyUrl: string;
   /** Parallel crawls, on different sites: each opens its own Chromium. */
   concurrency?: number;
 }
 
 /** The BullMQ Worker for the `crawl` queue: runs `sources.runCrawl` for each job. */
 export function createCrawlWorker(deps: CrawlWorkerDeps): Worker<CrawlJob> {
-  const httpGet = createHttpTextClient({ userAgent: CRAWLER_USER_AGENT });
+  const network = { userAgent: CRAWLER_USER_AGENT, proxyUrl: deps.proxyUrl };
+  const httpGet = createHttpTextClient(network);
 
   const worker = new Worker<CrawlJob>(
     QUEUE_NAMES.crawl,
@@ -41,7 +44,7 @@ export function createCrawlWorker(deps: CrawlWorkerDeps): Worker<CrawlJob> {
         {
           db: deps.db,
           documents: deps.documents,
-          createFetcher: () => createPlaywrightFetcher({ userAgent: CRAWLER_USER_AGENT }),
+          createFetcher: () => createPlaywrightFetcher(network),
           httpGet,
           userAgentToken: CRAWLER_USER_AGENT_TOKEN,
         },

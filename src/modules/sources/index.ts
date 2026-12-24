@@ -65,9 +65,11 @@ export {
   normalizePlaceText,
   withoutPlaces,
 } from "./domain/location-match";
+export { isPublicAddress } from "./domain/public-address";
 export { normalizeUrl } from "./domain/url";
 export { createHttpTextClient } from "./infra/http-client";
 export { createPlaywrightFetcher } from "./infra/playwright-fetcher";
+export { type PublicProxy, startPublicProxy } from "./infra/public-proxy";
 export { loadRobotsPolicy } from "./infra/robots";
 export { loadSitemapUrls } from "./infra/sitemap";
 

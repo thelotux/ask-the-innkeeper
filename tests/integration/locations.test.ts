@@ -26,7 +26,10 @@ import {
   loadStorageEnv,
 } from "@platform/storage/file-storage";
 import { eq, inArray } from "drizzle-orm";
-import { enqueueLocationsWhenIdle } from "../../src/apps/worker/locations-trigger";
+import {
+  enqueueLocationsWhenIdle,
+  recoverMissedLocations,
+} from "../../src/apps/worker/locations-trigger";
 
 const database = createDatabase({ url: loadEnv().DATABASE_URL, maxConnections: 4 });
 const db = database.db;
@@ -344,5 +347,50 @@ describe("sedi di un ristorante", () => {
     expect(await enqueueLocationsWhenIdle(deps, site.id, { changed: false })).toBe(false);
     expect(await enqueueLocationsWhenIdle(deps, site.id, { changed: true })).toBe(true);
     expect(queued).toEqual([site.id, site.id]);
+  });
+
+  test("un'estrazione saltata si recupera, ma solo a sito fermo e una volta sola", async () => {
+    const site = await chain();
+    const recovered = async () => {
+      const queued: string[] = [];
+      // The development sites are in the same database: only look at this one.
+      await recoverMissedLocations({
+        db,
+        locations: { recover: async (id) => queued.push(id) > 0 },
+      });
+      return queued.filter((id) => id === site.id).length;
+    };
+
+    // The last page failed for good, so nobody queued the extraction.
+    const [last] = await db
+      .select({ id: documentVersions.id })
+      .from(documentVersions)
+      .where(eq(documentVersions.sourceId, site.id))
+      .limit(1);
+    const lastPage = eq(documentVersions.id, last?.id ?? "");
+    await db.update(documentVersions).set({ status: "processing" }).where(lastPage);
+    expect(await recovered()).toBe(0);
+    await db.update(documentVersions).set({ status: "failed" }).where(lastPage);
+    expect(await recovered()).toBe(1);
+
+    const [run] = await db
+      .insert(crawlRuns)
+      .values({ sourceId: site.id, status: "running" })
+      .returning({ id: crawlRuns.id });
+    expect(await recovered()).toBe(0);
+    await db
+      .update(crawlRuns)
+      .set({ status: "failed" })
+      .where(eq(crawlRuns.id, run?.id ?? ""));
+    expect(await recovered()).toBe(1);
+
+    await extractLocations({ db, llm: fakeLlm(locationsOfChain) }, site.id);
+    expect(await recovered()).toBe(0);
+    // A page activated while the model was reading the others still has to be looked at.
+    await db
+      .update(sources)
+      .set({ locationsExtractedAt: new Date(Date.now() - 3_600_000) })
+      .where(eq(sources.id, site.id));
+    expect(await recovered()).toBe(1);
   });
 });

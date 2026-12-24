@@ -4,7 +4,7 @@
  */
 export const LOCATION_EXTRACTION_PROMPT = {
   id: "location-extraction",
-  version: 6,
+  version: 7,
   system: `Ricevi il testo delle pagine del sito di un ristorante. Elenca le sue sedi: i locali fisici dove si va a mangiare.
 
 Per ogni sede:

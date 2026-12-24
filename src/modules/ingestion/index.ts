@@ -9,6 +9,7 @@ export {
   type ExtractLocationsDeps,
   type ExtractLocationsResult,
   extractLocations,
+  sitesWithStaleLocations,
 } from "./application/extract-locations";
 export {
   type IngestionDeps,

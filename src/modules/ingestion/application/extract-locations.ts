@@ -98,6 +98,23 @@ function pagesOf(rows: readonly ActiveChunk[]): SitePage[] {
 }
 
 /**
+ * Sites with pages activated after their locations were last read (or never read): the extraction
+ * was missed, because the last page or the crawl failed, or the job was lost.
+ */
+export async function sitesWithStaleLocations(db: Db): Promise<string[]> {
+  const rows = await db.execute<{ id: string }>(sql`
+    select s.id from sources s
+    where s.status = 'active' and exists (
+      select 1 from document_versions v
+      join documents d on d.active_version_id = v.id
+      where v.source_id = s.id and d.deleted_at is null
+        and v.activated_at > coalesce(s.locations_extracted_at, '-infinity')
+        and exists (select 1 from chunks c where c.version_id = v.id)
+    )`);
+  return rows.map((row) => row.id);
+}
+
+/**
  * Extracts a site's locations with the model and assigns each active chunk to its location.
  * It reads the text already indexed (the chunks), it doesn't crawl again. Locations and assignments
  * are replaced in one transaction: search never sees a half-finished state.
@@ -109,6 +126,7 @@ export async function extractLocations(
 ): Promise<ExtractLocationsResult> {
   const source = await getSourceProfile(deps.db, sourceId);
   if (!source) return { outcome: "skipped", reason: "sito inesistente" };
+  const readAt = new Date();
   const rows = await activeChunksOf(deps.db, sourceId, source.rootUrl);
   if (rows.length === 0) return { outcome: "skipped", reason: "nessuna pagina indicizzata" };
 
@@ -147,6 +165,7 @@ export async function extractLocations(
         cuisine: cleanCuisine(l.cuisine),
         openingHours: cleanOpeningHours(hours),
       })),
+      readAt,
     );
     const byLocation = new Map<string, string[]>();
     for (const row of rows) {

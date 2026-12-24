@@ -19,7 +19,7 @@ Worker: crawl ──► robots.txt, sitemaps, internal links (same domain)
           after the commit ──► "ingestion" queue (jobId = versionId)
 Worker: ingestion ──► cleaning ──► chunks + context header ──► embeddings ──► activateVersion
 Worker: locations, once the site is idle ──► locations, cuisine and hours ──► chunks assigned to locations
-Worker: reconciliation (every 5 min) ──► requeues `queued` CrawlRuns and stuck `fetched`/`processing`/`ready` versions
+Worker: reconciliation (every 5 min) ──► requeues `queued` CrawlRuns, stuck `fetched`/`processing`/`ready` versions and missed location extractions
 ```
 
 1. `POST /sources` with the restaurant's name and the site's URL (`admin` role only). One transaction saves the site (`active`) and a `queued` CrawlRun; after the commit the API queues the crawl job with `jobId = crawlRunId`. The API responds right away with **`202 Accepted`**, `sourceId` and `crawlRunId`: the crawl is long and nobody should wait for it. **A site is added only once:** `site_key` (the host without `www.`, computed by the database) is unique, so `x.it`, `https://www.x.it/` and `http://x.it/menu` are the same site and the second request gets a **`409`** with the existing site's id, with no new crawl. This is why the route doesn't use the `Idempotency-Key` header: a double click or a retry gets the 409 with the same id.
@@ -29,7 +29,7 @@ Worker: reconciliation (every 5 min) ──► requeues `queued` CrawlRuns and s
 5. At the end of the crawl the CrawlRun becomes `completed`, with the number of pages found and the errors. The site becomes searchable **page by page**, as the versions are activated.
 6. When the site is idle (crawl closed, no versions left to process) the `locations` job starts: a model extracts the **location cards** (address, cuisine, hours) from the text, and the chunks are assigned to their location.
 
-**Lost jobs:** if enqueueing fails (Redis down, a crash right after the commit) or Redis loses a job, the CrawlRun stays `queued` or the version stays `fetched`. **Reconciliation** finds them and queues them again; the `jobId` prevents duplicates.
+**Lost jobs:** if enqueueing fails (Redis down, a crash right after the commit) or Redis loses a job, the CrawlRun stays `queued` or the version stays `fetched`. **Reconciliation** finds them and queues them again; the `jobId` prevents duplicates. It also queues the `locations` job for sites with pages newer than their last extraction.
 
 **Errors:** a page that can't be downloaded doesn't stop the crawl: it is recorded in the CrawlRun. A failed ingestion is retried with backoff; after the last attempt the version becomes `failed` and the job ends up among BullMQ's failed jobs, where it can be inspected and retried.
 

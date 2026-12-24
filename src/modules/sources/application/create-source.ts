@@ -2,6 +2,7 @@ import type { Db } from "@platform/db/client";
 import { isUniqueViolation } from "@platform/db/errors";
 import { eq } from "drizzle-orm";
 import { validatePatterns } from "../domain/crawl-rules";
+import { isInternalUrl } from "../domain/public-address";
 import { normalizeUrl, siteKey } from "../domain/url";
 import { crawlRuns, sources } from "../infra/schema";
 import type { CrawlQueue } from "./ports";
@@ -57,6 +58,7 @@ export async function createSource(
   const raw = input.rootUrl.trim();
   const rootUrl = normalizeUrl(/^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
   if (!rootUrl) throw new InvalidSourceError("rootUrl deve essere un URL http o https");
+  if (isInternalUrl(rootUrl)) throw new InvalidSourceError("rootUrl deve essere un sito pubblico");
   const restaurantName = input.restaurantName.trim();
   if (!restaurantName) throw new InvalidSourceError("restaurantName è obbligatorio");
   const excludePatterns = input.excludePatterns ?? [];

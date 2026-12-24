@@ -53,16 +53,18 @@ function locationsQuery(db: Db | Tx, sourceId: string) {
 /**
  * Replaces a site's locations with the new ones. Chunks that pointed to the old ones go back to
  * null (`on delete set null` constraint): the caller reassigns them in the same transaction.
+ * `extractedAt` is when the pages were read: those activated later still have to be looked at.
  */
 export async function replaceLocations(
   tx: Tx,
   sourceId: string,
   locations: readonly NewSourceLocation[],
+  extractedAt: Date,
 ): Promise<SourceLocation[]> {
   await tx.delete(sourceLocations).where(eq(sourceLocations.sourceId, sourceId));
   await tx
     .update(sources)
-    .set({ locationsExtractedAt: new Date() })
+    .set({ locationsExtractedAt: extractedAt })
     .where(eq(sources.id, sourceId));
   if (locations.length === 0) return [];
   return tx

@@ -30,7 +30,8 @@ Design choices worth a look:
 
 - **A changed page is a new version.** Search keeps using the old one until the new one is fully processed.
 - **Lost jobs recover on their own**, thanks to explicit states in the database and a check every 5 minutes.
-- **Code works out who is open** from the location cards. The model only writes the answer.
+- **Code works out who is open** from the location cards when a question names a day or time in Italian. In other languages the model reads the hours from the same cards.
+- **The crawler can only reach the public internet.** A redirect, a sitemap or a page's JavaScript can't lead it to services on the private network.
 - **When a site doesn't say something, the answer admits it** instead of guessing.
 
 ### Job queues

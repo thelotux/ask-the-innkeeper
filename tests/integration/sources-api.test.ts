@@ -114,6 +114,9 @@ describe("POST /sources", () => {
       { restaurantName: "", rootUrl: `https://${host}` },
       { restaurantName: "Da Mario", rootUrl: `ftp://${host}` },
       { restaurantName: "Da Mario", rootUrl: "non un url" },
+      { restaurantName: "Da Mario", rootUrl: "http://localhost:3000" },
+      { restaurantName: "Da Mario", rootUrl: "192.168.1.1" },
+      { restaurantName: "Da Mario", rootUrl: "http://[::1]/" },
       { restaurantName: "Da Mario", rootUrl: `https://${host}`, excludePatterns: ["(aperta"] },
       { restaurantName: "Da Mario", rootUrl: `https://${host}`, crawlIntervalHours: 0 },
     ];

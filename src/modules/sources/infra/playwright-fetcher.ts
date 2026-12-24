@@ -1,6 +1,7 @@
 import { withTimeout } from "@platform/process/with-timeout";
 import { type Browser, type BrowserContext, chromium } from "playwright";
 import type { FetchedPage, PageFetcher } from "../application/ports";
+import { viaProxy } from "./public-proxy";
 
 export interface PlaywrightFetcherOptions {
   userAgent: string;
@@ -16,6 +17,8 @@ export interface PlaywrightFetcherOptions {
   launchTimeoutMs?: number;
   /** Larger files are discarded. */
   maxBytes?: number;
+  /** Proxy for every request, by the browser too (see `startPublicProxy`). */
+  proxyUrl?: string;
   /** How to start the browser (default: headless Chromium). Tests use their own. */
   launch?: () => Promise<Browser>;
 }
@@ -47,7 +50,14 @@ export async function createPlaywrightFetcher(
   // The process manages its own shutdown; the browser is closed with close().
   const launch =
     options.launch ??
-    (() => chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false }));
+    (() =>
+      chromium.launch({
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        handleSIGHUP: false,
+        // Playwright sends requests to localhost through the proxy too.
+        ...(options.proxyUrl ? { proxy: { server: options.proxyUrl } } : {}),
+      }));
 
   // On Bun, Playwright sometimes loses a browser response and the wait (including the ones for
   // starting and closing it) never ends: the crawl would hang and occupy a worker slot.
@@ -92,6 +102,7 @@ export async function createPlaywrightFetcher(
       headers: { "user-agent": options.userAgent, accept: "*/*" },
       redirect: "follow",
       signal: AbortSignal.timeout(navigationTimeoutMs),
+      ...viaProxy(options.proxyUrl),
     });
     const body = await readLimited(response, maxBytes);
     const contentType = response.headers.get("content-type") ?? "";

@@ -1,3 +1,4 @@
+import { startPublicProxy } from "@modules/sources";
 import { createOpenRouterEmbeddings, loadAiEnv } from "@platform/ai/embeddings";
 import { createOpenRouterLlm } from "@platform/ai/llm";
 import { createOpenRouterPdfReader } from "@platform/ai/pdf-reader";
@@ -79,7 +80,9 @@ try {
 const queues = createQueues(redis);
 const versionNotifier = ingestionNotifierOf(queues);
 const locations = locationsQueueOf(queues);
+const crawlProxy = await startPublicProxy();
 const crawlWorker = createCrawlWorker({
+  proxyUrl: crawlProxy.url,
   connection: blockingRedis,
   logger,
   db: database.db,
@@ -117,6 +120,7 @@ const maintenanceWorker = createMaintenanceWorker({
   storage,
   crawlQueue: crawlQueueOf(queues),
   versionNotifier,
+  locations,
 });
 
 // Shutdown runs in reverse order: the Workers first (waiting for running crawls), then the queues,
@@ -130,6 +134,7 @@ registerShutdown(logger, [
     await blockingRedis.quit();
   },
   () => queues.close(),
+  () => crawlProxy.close(),
   () => crawlWorker.close(),
   () => ingestionWorker.close(),
   () => locationsWorker.close(),
